@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#12141d" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'" />
+    <meta name="robots" content="noindex" />
+    <title>A Gapline postcard</title>
+    <link rel="icon" href="app/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="app/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar"><div class="brand"><span class="brand-name">GAPLINE</span><span class="phase-tag">SHOWCASE</span></div></header>
+      <main class="screen">
+        <section class="panel panel-narrow landing">
+          <span class="eyebrow">A postcard</span>
+          <h1 id="card-name">Postcard</h1>
+          <div class="card-detail"><canvas id="card-art" class="card-art" role="img"></canvas></div>
+          <p id="card-blurb" class="card-blurb"></p>
+          <a class="btn btn-primary" href="./">Open the showcase</a>
+          <p class="fineprint">Gapline is a small research prototype puzzle game. This page shows a picture only.</p>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="app/share.js"></script>
+  </body>
+</html>

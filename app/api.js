@@ -1,0 +1,73 @@
+// @ts-check
+/**
+ * API glue for the browser-only showcase build. It has the same shape as
+ * api.js but talks to local-backend.js in this page instead of a server.
+ * tools/build_showcase.mjs installs this file as app/api.js.
+ *
+ * Nothing leaves the browser: there are no network calls here, and the
+ * event log that the server build records is simply dropped.
+ */
+import { createLocalBackend, LocalError } from './local-backend.js';
+import { SHOWCASE } from './showcase-data.js';
+
+const SESSION_STORE = 'gapline.showcase.session';
+
+export class ApiError extends Error {
+  /** @param {string} code @param {number} status @param {any} [detail] */
+  constructor(code, status, detail) {
+    super(code);
+    this.code = code;
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+/** @param {'local' | 'session'} which */
+function store(which) {
+  try {
+    return which === 'local' ? window.localStorage : window.sessionStorage;
+  } catch {
+    return null; // storage can be blocked; the showcase still works for this page load
+  }
+}
+
+const backend = createLocalBackend({ data: SHOWCASE, storage: store('local') });
+
+/** @param {string} method @param {string} path @param {any} [body] */
+function run(method, path, body) {
+  try {
+    // Copy the result so screens can never alter the backend's own objects.
+    return JSON.parse(JSON.stringify(backend.handle(method, path, body || {})));
+  } catch (err) {
+    if (err instanceof LocalError) throw new ApiError(err.code, err.status, err.detail);
+    throw err;
+  }
+}
+
+export const api = {
+  async init() {
+    const res = run('POST', '/api/session', { sessionId: store('session')?.getItem(SESSION_STORE) || null });
+    store('session')?.setItem(SESSION_STORE, res.sessionId);
+    return res;
+  },
+
+  async newSession() {
+    store('session')?.removeItem(SESSION_STORE);
+    return api.init();
+  },
+
+  /** @param {string} method @param {string} path @param {any} [body] */
+  async call(method, path, body) {
+    return run(method, path, body);
+  },
+
+  /** The showcase records nothing. */
+  log() {},
+  async flush() {},
+  flushOnHide() {},
+
+  /** A card's share page is a static page that draws the card from its id. @param {{ id: string }} card */
+  shareUrl(card) {
+    return new URL(`share.html?card=${encodeURIComponent(card.id)}`, document.baseURI).href;
+  },
+};
