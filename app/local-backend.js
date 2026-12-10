@@ -12,6 +12,8 @@
  * The real study system is the server. This file never runs there.
  */
 import { checkMove, applyMoveUnchecked, scoreBoard, resetMoves } from '../engine/engine.js';
+import { SOURCES, SRC_PLAYER } from '../shared/history.js';
+import { UI_VERSION } from '../shared/version.js';
 
 export class LocalError extends Error {
   /** @param {string} code @param {number} [status] @param {any} [detail] */
@@ -23,7 +25,7 @@ export class LocalError extends Error {
   }
 }
 
-export const STORE_KEY = 'gapline.showcase.v1';
+export const STORE_KEY = 'gapline.showcase.v2';
 
 /**
  * @param {Object} opts
@@ -80,12 +82,12 @@ export function createLocalBackend({ data, storage }) {
     return {
       position,
       item,
-      offer: { offerId: offerIdFor(kind, position), kind, round: position + 1, totalRounds: list.length, reward: item.reward, puzzle: item.puzzle },
+      offer: { offerId: offerIdFor(kind, position), kind, round: position + 1, totalRounds: list.length, reward: item.reward, band: null, puzzle: item.puzzle },
     };
   };
 
   /** @param {any} a */
-  const publicAttempt = (a) => (a ? { attemptId: a.id, attemptNo: a.no, moves: a.moves, board: a.board, score: a.score, outcome: 'in_progress' } : null);
+  const publicAttempt = (a) => (a ? { attemptId: a.id, attemptNo: a.no, moves: a.moves, board: a.board, score: a.score, outcome: 'in_progress', clockMs: a.clock || 0 } : null);
 
   /** Which slot an attempt id belongs to. @param {string} attemptId */
   const kindOfAttempt = (attemptId) => {
@@ -104,7 +106,7 @@ export function createLocalBackend({ data, storage }) {
     if (!h.attempt) {
       h.attempts += 1;
       const board = open.item.puzzle.columns.slice();
-      h.attempt = { id: `${open.offer.offerId}#${h.attempts}`, no: h.attempts, moves: [], board, score: scoreBoard(open.item.puzzle.guides, board).score };
+      h.attempt = { id: `${open.offer.offerId}#${h.attempts}`, no: h.attempts, moves: [], board, score: scoreBoard(open.item.puzzle.guides, board).score, clock: 0 };
     }
     return h.attempt;
   };
@@ -133,7 +135,10 @@ export function createLocalBackend({ data, storage }) {
         break;
       }
       board = applyMoveUnchecked(board, /** @type {any} */ (move));
-      a.moves.push([m[0], m[1], m[2], Number.isFinite(m[3]) ? Math.max(0, Math.round(m[3])) : null]);
+      // Same log entry as the server keeps: [col, pos, op, timeMs, source, action] (shared/history.js).
+      const ms = Number.isFinite(m[3]) ? Math.max(0, Math.round(m[3])) : null;
+      a.moves.push([m[0], m[1], m[2], ms, SOURCES.includes(m[4]) ? m[4] : SRC_PLAYER, Number.isInteger(m[5]) ? m[5] : null]);
+      if (ms != null && ms > (a.clock || 0)) a.clock = ms;
       applied++;
     }
     a.board = board;
@@ -159,6 +164,9 @@ export function createLocalBackend({ data, storage }) {
     return { complete: true, duplicate: false, score: a.score, target: open.item.puzzle.target, reward, balance: st.balance };
   };
 
+  /** @param {any} card */
+  const priceOf = (card) => card.price ?? data.cards.price;
+
   const rewardPath = () => {
     const a = arm();
     const scope = a.preview?.rewardPath?.scope || 'none';
@@ -172,14 +180,17 @@ export function createLocalBackend({ data, storage }) {
       if (a.preview?.showBoardSize) item.size = { columns: a.rounds[i].puzzle.columns.length, rows: a.rounds[i].puzzle.heightCap };
       items.push(item);
     }
-    return { scope, count, showBoardSize: a.preview?.showBoardSize === true, totalRounds: a.rounds.length, items };
+    return { scope, count, showBoardSize: a.preview?.showBoardSize === true, showDifficulty: false, version: null, bandNote: null, totalRounds: a.rounds.length, items };
   };
 
   const summarize = () => {
     const a = arm();
     const results = st.round.results;
     const count = (/** @type {string} */ status) => results.filter((/** @type {any} */ r) => r.status === status).length;
+    const live = st.round.attempt;
+    const openItem = live ? a.rounds[results.length] : null;
     return {
+      open: openItem ? { round: results.length + 1, rewardOffered: openItem.reward, atTarget: live.score >= openItem.puzzle.target, moves: live.moves.length } : null,
       session: { completed: st.session?.completed ?? 0, skipped: st.session?.skipped ?? 0, earned: st.session?.earned ?? 0 },
       overall: {
         completed: count('completed'),
@@ -197,33 +208,42 @@ export function createLocalBackend({ data, storage }) {
   const buildState = () => {
     const a = arm();
     const position = st.round.results.length;
+    const prices = [...new Set(data.cards.cards.map(priceOf))].sort((x, y) => x - y);
     return {
       phase: 'showcase',
       dataClass: 'none',
+      uiVersion: UI_VERSION,
       recording: false,
       notice: data.notice || null,
       sessionId: st.session?.id ?? null,
       sessionEnded: st.session?.ended === true,
+      consent: null,
       tutorial: {
         required: data.tutorial.required === true,
         skippable: data.tutorial.skippable === true,
         done: st.tutorialDone,
         version: data.tutorial.version,
-        steps: data.tutorial.steps,
+        lessons: data.tutorial.lessons || [],
+        practiceText: data.tutorial.practiceText || null,
         practiceCount: data.tutorial.practice.length,
       },
+      baseline: null,
+      eligible: st.tutorialDone || data.tutorial.required !== true,
+      assigned: true,
       balance: st.balance,
+      coinsHelp: `Coins can be traded for postcards: pictures to keep. ${prices.length === 1 ? `Each postcard costs ${prices[0]} coins.` : `Postcards cost ${prices[0]} to ${prices[prices.length - 1]} coins.`}`,
+      cards: { available: true, redemptionOpen: true },
       progress: { totalRounds: a.rounds.length, position, finished: position >= a.rounds.length },
       rewardPath: rewardPath(),
-      rules: { skipAllowed: a.rules.skipAllowed === true, retryAllowed: a.rules.retryAllowed !== false },
+      rules: { skipAllowed: a.rules.skipAllowed === true, retryAllowed: a.rules.retryAllowed !== false, progression: a.rules.skipAllowed === true ? 'skippable' : 'completion_gated' },
+      survey: null,
+      // The showcase lets a finished sequence be played again; the real system never re-opens a schedule.
+      afterSchedule: { practice: false, practiceLeft: 0, replay: true },
       cardsOwned: st.owned.length,
       summary: summarize(),
       devTools: { armId: st.armId, arms: data.arms.map((/** @type {any} */ x) => ({ id: x.id, label: x.label, weight: x.weight })), assignedBy: 'showcase', showcase: true },
     };
   };
-
-  /** @param {any} card */
-  const priceOf = (card) => card.price ?? data.cards.price;
 
   /** @type {Record<string, (body: any) => any>} */
   const routes = {
@@ -239,6 +259,8 @@ export function createLocalBackend({ data, storage }) {
     'GET /api/state': () => buildState(),
 
     'POST /api/offer': (body) => {
+      // The showcase has no after-schedule practice; it offers "Play again" instead.
+      if (body.kind === 'practice') return { finished: true, totalRounds: 0 };
       const kind = body.kind === 'tutorial' ? 'tutorial' : 'round';
       if (kind === 'round' && data.tutorial.required && !st.tutorialDone) throw new LocalError('tutorial_required', 409);
       const open = openOffer(kind);
@@ -311,8 +333,17 @@ export function createLocalBackend({ data, storage }) {
       return { summary: summarize() };
     },
 
+    // Showcase only: start the same example sequence again. Coins and postcards stay.
+    'POST /api/replay': () => {
+      if (st.round.results.length < arm().rounds.length) throw new LocalError('schedule_not_finished', 409);
+      st.round = slot();
+      if (st.session) Object.assign(st.session, { completed: 0, skipped: 0, earned: 0, ended: false });
+      save();
+      return { state: buildState() };
+    },
+
     // Browser-observed events go nowhere in the showcase.
-    'POST /api/events': () => ({ stored: 0, rejected: 0 }),
+    'POST /api/events': () => ({ stored: 0, rejected: 0, duplicates: 0 }),
 
     'GET /api/cards': () => ({
       catalogVersion: data.cards.catalogVersion,
@@ -320,6 +351,9 @@ export function createLocalBackend({ data, storage }) {
       notice: data.cards.notice || null,
       currency: data.cards.currency,
       balance: st.balance,
+      explanation: data.cards.explanation || null,
+      redemption: { open: true, timing: 'anytime', closedText: null },
+      interest: null,
       cards: data.cards.cards.map((/** @type {any} */ c) => ({
         id: c.id,
         name: c.name,

@@ -45,6 +45,8 @@ function run(method, path, body) {
 }
 
 export const api = {
+  pageId: 'showcase',
+
   async init() {
     const res = run('POST', '/api/session', { sessionId: store('session')?.getItem(SESSION_STORE) || null });
     store('session')?.setItem(SESSION_STORE, res.sessionId);
@@ -66,8 +68,8 @@ export const api = {
   async flush() {},
   flushOnHide() {},
 
-  /** A card's share page is a static page that draws the card from its id. @param {{ id: string }} card */
+  /** A card's share page is a static page with the card's picture and title. @param {{ id: string }} card */
   shareUrl(card) {
-    return new URL(`share.html?card=${encodeURIComponent(card.id)}`, document.baseURI).href;
+    return new URL(`c/${encodeURIComponent(card.id)}.html`, document.baseURI).href;
   },
 };

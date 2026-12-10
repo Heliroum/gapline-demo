@@ -7,34 +7,54 @@
  * is and resumes there, including in the middle of a puzzle.
  */
 import { api, ApiError } from './api.js';
-import { h, coins, coinWord, toast, dialog, setScreen } from './ui.js';
-import { PlayController } from './play.js';
+import { h, coins, coinWord, toast, dialog, openPanel, setScreen } from './ui.js';
+import { PlayController, settlementText } from './play.js';
 import { showCards } from './cards.js';
+import { showTutorial, replayLessons } from './tutorial.js';
 import { drawBrick, drawToken } from './board.js';
-import { parseMove } from '../engine/engine.js';
 
 /** @type {{ state: any, lastResult: any, play: PlayController | null, previewShown: string }} */
 const S = { state: null, lastResult: null, play: null, previewShown: '' };
 
-const PHASE_TAG = { development: 'DEV BUILD', beta: 'BETA', study: '', showcase: 'SHOWCASE' };
+const PHASE_TAG = { development: 'DEV BUILD', beta: 'BETA', calibration: 'PILOT', pilot: 'PILOT', study: '', showcase: 'SHOWCASE' };
+/** A rehearsal is a test run of a pilot or study configuration; it says so on every screen. */
+const tagOf = (/** @type {any} */ st) => (st.dataClass === 'rehearsal' ? 'TEST RUN' : PHASE_TAG[/** @type {keyof typeof PHASE_TAG} */ (st.phase)]);
+const VIEW_STORE = 'gapline.view';
 
 /** False only in the browser-only showcase build, which sends nothing anywhere. */
 const recording = () => S.state?.recording !== false;
+
+/** Remember which side screen is open, so a reload comes back to it. @param {string | null} view */
+function rememberView(view) {
+  try {
+    if (view) window.sessionStorage.setItem(VIEW_STORE, view);
+    else window.sessionStorage.removeItem(VIEW_STORE);
+  } catch {
+    /* storage blocked: a reload simply returns to the main flow */
+  }
+}
+function rememberedView() {
+  try {
+    return window.sessionStorage.getItem(VIEW_STORE);
+  } catch {
+    return null;
+  }
+}
 
 // ------------------------------------------------------------------ chrome
 
 function renderTopbar() {
   const bar = /** @type {HTMLElement} */ (document.getElementById('topbar'));
   const st = S.state;
-  const tag = st ? PHASE_TAG[/** @type {keyof typeof PHASE_TAG} */ (st.phase)] : '';
+  const tag = st ? tagOf(st) : '';
   bar.replaceChildren(
     h('div', { class: 'brand' }, logo(), h('span', { class: 'brand-name', text: 'GAPLINE' }), tag ? h('span', { class: 'phase-tag', text: tag }) : null),
     h(
       'div',
       { class: 'top-actions' },
       st?.devTools ? h('button', { class: 'chip chip-dev', type: 'button', text: st.devTools.showcase ? 'DEMO' : 'DEV', 'aria-label': st.devTools.showcase ? 'Showcase controls' : 'Development tools', onClick: toggleDevTools }) : null,
-      st ? h('button', { class: 'chip', type: 'button', 'aria-label': `${st.balance} ${coinWord(st.balance)}. Open postcards.`, onClick: () => void openCards() }, coins(st.balance)) : null,
-      h('button', { class: 'chip chip-icon', type: 'button', 'aria-label': 'About this game', text: '?', onClick: () => void about() }),
+      st ? h('button', { class: 'chip', type: 'button', 'aria-label': `Your coins: ${st.balance}. Open postcards.`, onClick: () => void openCards() }, coins(st.balance)) : null,
+      h('button', { class: 'chip chip-icon', type: 'button', 'aria-label': 'Help and about', text: '?', onClick: () => void help() }),
     ),
   );
 }
@@ -65,21 +85,59 @@ function heroArt() {
   return canvas;
 }
 
-async function about() {
-  await dialog({
-    title: 'About this game',
+/** What is and is not recorded, in the words used on the landing screen and in Help. */
+function dataParagraphs() {
+  if (!recording()) {
+    return ['This page is a design showcase. It runs entirely in your browser: nothing you do is recorded or sent anywhere, and no server checks the scores. Your place and coins are kept only in this browser. The DEMO button switches between the example puzzle sequences.'];
+  }
+  return (
+    S.state?.consent?.text || [
+      'No account is needed. The game stores a random ID in this browser and records gameplay only: which puzzles you were shown, your moves and their timing, and what you chose to do. It does not ask for or store your name, email or other personal details.',
+    ]
+  );
+}
+
+/** Help that can be opened at any time: the rules in short, the keys, the examples again, and what this is. */
+async function help() {
+  api.log('help_opened', { screen: document.getElementById('screen')?.dataset.screen || null });
+  const lessons = S.state?.tutorial?.lessons?.length > 0;
+  openPanel({
+    title: 'Help',
     wide: true,
-    body: [
-      recording()
-        ? 'Gapline is a small research prototype about how puzzle games are paced. It is a beta: things may change.'
-        : 'Gapline is a small research prototype about how puzzle games are paced. This page is a design showcase of it.',
-      'The puzzles come from the public Borderlands Science phase-1 data release (McGill University, MMOS and Gearbox). This is an independent project, not affiliated with or endorsed by them. Playing here does not contribute to any scientific analysis of those puzzles.',
-      recording()
-        ? 'No account is needed. The game stores a random ID in this browser and records gameplay only: which puzzles you were shown, your moves and their timing, and what you chose to do. It does not ask for or store your name, email or other personal details.'
-        : 'The showcase runs entirely in your browser. Nothing you do is recorded or sent anywhere, and no server checks the scores. Your place and coins are kept only in this browser. The DEMO button switches between the example puzzle sequences.',
-      'Coins have no cash value. They can be traded for postcards, which are pictures and do not affect the puzzles.',
-    ],
-    buttons: [{ id: 'ok', label: 'Close', kind: 'primary' }],
+    build: (body, close) => {
+      const list = (/** @type {string[]} */ items) => h('ul', { class: 'help-list' }, ...items.map((t) => h('li', { text: t })));
+      body.append(
+        h('h3', { text: 'How to play' }),
+        list([
+          'Each column is a stack of bricks. The guide at the left of a row shows which symbols score in that row. A brick scores 1 when its symbol is in its row\'s guide; scoring bricks are lit.',
+          'Tap a brick to slide a spacer under it. That brick and everything above it in the column move up one row.',
+          'Tap a spacer to take it back; the stack above drops one row. Each puzzle has a fixed number of spacers, and a column cannot rise past the top row.',
+          'A row in which every column has a scoring brick is a full row. Full rows add a bonus: 15% of the bricks in full rows, added up over the board and rounded up. Wider boards have more bricks per row, so a full row is worth more there.',
+          'A move can lower the score before a later move raises it. Undo takes back your last action, including a Reset.',
+          'When the score reaches the target, press Finish to end the puzzle and collect its coins. The coins are fixed in advance and do not depend on how far above the target you score. Score and coins are separate things.',
+        ]),
+        h('h3', { text: 'Keyboard' }),
+        list(['Click the board or press Tab until it is selected.', 'Arrow keys move the selection. Enter or Space places a spacer under the selected brick, or takes the selected spacer back.', 'U undoes, R resets, F finishes once the target is reached.']),
+        lessons
+          ? h('button', {
+              class: 'btn btn-primary',
+              type: 'button',
+              text: 'Replay the examples',
+              onClick: () => {
+                close();
+                replayLessons(S.state.tutorial);
+              },
+            })
+          : null,
+        h('h3', { text: 'About' }),
+        h('p', { text: recording() ? 'Gapline is a small research prototype about how puzzle games are paced.' : 'Gapline is a small research prototype about how puzzle games are paced. This page is a design showcase of it.' }),
+        h('p', {
+          text: 'The puzzles come from the public Borderlands Science phase-1 data release (McGill University, MMOS and Gearbox). This is an independent project, not affiliated with or endorsed by them. Playing here does not contribute to any scientific analysis of those puzzles.',
+        }),
+        ...dataParagraphs().map((/** @type {string} */ t) => h('p', { text: t })),
+        h('p', { text: 'Coins have no cash value. They can be traded for postcards, which are pictures and do not affect the puzzles.' }),
+      );
+    },
   });
 }
 
@@ -99,7 +157,7 @@ function failure(err, retry) {
   );
 }
 
-/** Run a screen function, showing the retry screen if it throws. @param {() => Promise<void>} fn */
+/** Run a screen function, showing the retry screen if it throws. @param {() => Promise<void> | void} fn */
 async function guard(fn) {
   try {
     await fn();
@@ -113,10 +171,22 @@ async function refreshState() {
   renderTopbar();
 }
 
+/** @param {any} state */
+function setState(state) {
+  S.state = state;
+  renderTopbar();
+}
+
 // ------------------------------------------------------------------ landing
 
 function showLanding() {
-  api.log('screen_shown', { screen: 'landing' });
+  const st = S.state;
+  const consent = st.consent?.required && !st.consent.given ? st.consent : null;
+  api.log('screen_shown', { screen: 'landing', consentVersion: consent?.version || null });
+  const start = async () => {
+    if (consent) setState((await api.call('POST', '/api/consent', { version: consent.version })).state);
+    await runTutorial();
+  };
   setScreen(
     'landing',
     h(
@@ -124,148 +194,157 @@ function showLanding() {
       { class: 'panel panel-narrow landing' },
       heroArt(),
       h('h1', { class: 'title', text: 'Gapline' }),
-      h('p', { class: 'lede', text: 'Slide spacers under bricks to line them up with the guides. Reach the target score to finish a puzzle and earn coins.' }),
+      h('p', { class: 'lede', text: 'Slide spacers under bricks to line them up with the guides. Reach the target score, press Finish, and collect coins.' }),
       h(
         'ul',
         { class: 'points' },
-        h('li', { text: 'A one-minute tutorial, then short puzzles.' }),
+        h('li', { text: 'Three short examples and a practice puzzle, then short puzzles.' }),
         h('li', { text: 'Every puzzle shows its coin reward before you start.' }),
-        h('li', { text: 'Stop whenever you like. Your place is kept.' }),
+        st.coinsHelp ? h('li', { text: st.coinsHelp }) : null,
+        h('li', { text: 'Stop whenever you like. Your place and coins are kept.' }),
       ),
-      h('button', { class: 'btn btn-primary btn-big', type: 'button', text: 'Start', onClick: () => void guard(showTutorial) }),
-      S.state.notice ? h('p', { class: 'fineprint', text: S.state.notice }) : null,
-      h('p', { class: 'fineprint' }, recording() ? 'No account needed. Anonymous gameplay data is recorded for research. ' : 'Design showcase. Nothing is recorded or sent anywhere. ', h('button', { class: 'linklike', type: 'button', text: 'Details', onClick: () => void about() })),
+      consent ? h('div', { class: 'consent' }, h('strong', { text: consent.title || 'Before you start' }), ...dataParagraphs().map((/** @type {string} */ t) => h('p', { text: t }))) : null,
+      h('button', { class: 'btn btn-primary btn-big', type: 'button', text: consent ? 'I agree, start' : 'Start', onClick: () => void guard(start) }),
+      st.notice ? h('p', { class: 'fineprint', text: st.notice }) : null,
+      consent
+        ? null
+        : h('p', { class: 'fineprint' }, recording() ? 'No account needed. Anonymous gameplay data is recorded for research. ' : 'Design showcase. Nothing is recorded or sent anywhere. ', h('button', { class: 'linklike', type: 'button', text: 'Details', onClick: () => void help() })),
     ),
   );
 }
 
-// ------------------------------------------------------------------ tutorial
+// ------------------------------------------------------------------ tutorial and baseline questions
 
-async function showTutorial() {
-  const res = await api.call('POST', '/api/offer', { kind: 'tutorial' });
-  if (res.finished) return finishTutorial();
-  const offer = res.offer;
-  // Starting is idempotent: it begins the practice attempt or resumes the one in progress.
-  const attempt = (await api.call('POST', '/api/attempt/start', { offerId: offer.offerId })).attempt;
-  const steps = /** @type {any[]} */ (S.state.tutorial.steps);
-  // Resuming a practice puzzle that already has moves: the guided step is behind us.
-  let guidedDone = attempt.moves.length > 0;
-  let index = guidedDone ? Math.max(0, steps.findIndex((s) => s.type === 'guided_move') + 1) : 0;
-
-  const title = h('h2', { class: 'step-title' });
-  const text = h('p', { class: 'step-text' });
-  const dots = h('div', { class: 'dots', 'aria-hidden': 'true' });
-  const back = /** @type {HTMLButtonElement} */ (h('button', { class: 'btn btn-plain', type: 'button', text: 'Back', onClick: () => show(index - 1) }));
-  const next = /** @type {HTMLButtonElement} */ (h('button', { class: 'btn btn-primary', type: 'button', text: 'Next', onClick: () => show(index + 1) }));
-  const mount = h('div', { class: 'play-mount' });
-
-  setScreen(
-    'tutorial',
-    h('section', { class: 'panel tutorial' }, h('div', { class: 'step' }, h('div', { class: 'step-head' }, h('span', { class: 'eyebrow', text: 'Tutorial' }), dots), title, text, h('div', { class: 'step-actions' }, back, next)), mount),
-  );
-
-  const guidedMove = (/** @type {any} */ step) => /** @type {import('../engine/engine.js').Move} */ (parseMove(step.move));
-  const play = new PlayController({
-    offer,
-    attempt,
-    mount,
-    skipAllowed: false,
-    tutorial: true,
-    allowMove: (move) => {
-      const step = steps[index];
-      if (step.type !== 'guided_move' || guidedDone) return true;
-      const want = guidedMove(step);
-      return move.col === want.col && move.pos === want.pos && move.op === want.op;
+async function runTutorial() {
+  await showTutorial({
+    tutorial: S.state.tutorial,
+    onPlay: (controller) => (S.play = controller),
+    onHelp: () => void help(),
+    onDone: async () => {
+      S.play = null;
+      setState((await api.call('POST', '/api/tutorial/complete', {})).state);
+      S.lastResult = { tutorial: true };
+      await route();
     },
-    onMove: () => {
-      const step = steps[index];
-      if (step.type === 'guided_move' && !guidedDone) {
-        guidedDone = true;
-        api.log('tutorial_step_done', { id: step.id, index }, { offerId: offer.offerId });
-        window.setTimeout(() => show(index + 1), 450);
-      }
-    },
-    onComplete: () => void guard(finishTutorial),
-    onSkipped: () => {},
-    onLeave: () => {},
   });
-  S.play = play;
-
-  /** @param {number} i */
-  function show(i) {
-    index = Math.max(0, Math.min(steps.length - 1, i));
-    const step = steps[index];
-    title.textContent = step.title;
-    text.textContent = step.text;
-    dots.replaceChildren(...steps.map((_, k) => h('span', { class: `dot${k === index ? ' dot-on' : k < index ? ' dot-done' : ''}` })));
-    back.disabled = index === 0;
-    const waitingForMove = step.type === 'guided_move' && !guidedDone;
-    next.hidden = step.type === 'complete';
-    next.disabled = waitingForMove;
-    // Until the guided move is made the board only accepts that one move.
-    play.lock(!guidedDone && step.type !== 'guided_move');
-    if (waitingForMove) {
-      const m = guidedMove(step);
-      play.hint({ col: m.col, row: m.pos });
-    } else play.hint(null);
-    api.log('tutorial_step_shown', { id: step.id, index, type: step.type, version: S.state.tutorial.version }, { offerId: offer.offerId });
-  }
-  api.log('screen_shown', { screen: 'tutorial' });
-  show(index);
 }
 
-async function finishTutorial() {
-  const res = await api.call('POST', '/api/tutorial/complete', {});
-  S.state = res.state;
-  renderTopbar();
-  S.lastResult = { tutorial: true };
-  await showHub();
+/** A few questions asked once, after the tutorial and before any puzzle sequence is assigned. */
+function showBaseline() {
+  const base = S.state.baseline;
+  /** @type {Record<string, number>} */ const answers = {};
+  api.log('screen_shown', { screen: 'baseline', version: base.version });
+  const submit = (/** @type {boolean} */ skipped) =>
+    guard(async () => {
+      setState((await api.call('POST', '/api/baseline', skipped ? { skipped: true } : { answers })).state);
+      await route();
+    });
+  const send = /** @type {HTMLButtonElement} */ (h('button', { class: 'btn btn-primary', type: 'button', text: 'Continue', disabled: true, onClick: () => void submit(false) }));
+  setScreen(
+    'baseline',
+    h(
+      'section',
+      { class: 'panel panel-narrow' },
+      h('span', { class: 'eyebrow', text: 'Before the puzzles' }),
+      h('h1', { text: 'A couple of quick questions' }),
+      ...base.questions.map((/** @type {any} */ q) => choiceQuestion(q, q.options, (i) => {
+        answers[q.id] = i;
+        send.disabled = Object.keys(answers).length < base.questions.length;
+      })),
+      h('div', { class: 'hub-actions' }, h('button', { class: 'btn btn-plain', type: 'button', text: 'Prefer not to say', onClick: () => void submit(true) }), send),
+    ),
+  );
+}
+
+/** One question with a row of answer buttons. @param {any} q @param {string[]} options @param {(index: number) => void} onPick */
+function choiceQuestion(q, options, onPick) {
+  const buttons = options.map((label, i) =>
+    h('button', {
+      class: 'choice',
+      type: 'button',
+      text: label,
+      'aria-pressed': 'false',
+      onClick: () => {
+        buttons.forEach((b, k) => b.setAttribute('aria-pressed', k === i ? 'true' : 'false'));
+        onPick(i);
+      },
+    }),
+  );
+  return h('div', { class: 'question', role: 'group', 'aria-label': q.text }, h('p', { class: 'question-text', text: q.text }), h('div', { class: 'choices' }, ...buttons));
 }
 
 // ------------------------------------------------------------------ hub: result + next offer
 
-/** The reward path, limited by the server to the configured preview scope. @param {any} path */
+/** The planned path, limited by the server to the configured preview scope. @param {any} path */
 function rewardPathView(path) {
-  if (!path.items.length) return null;
+  if (!path || !path.items.length) return null;
   const chips = path.items.map((/** @type {any} */ it) =>
     h(
       'li',
-      { class: `path-chip path-${it.status}`, 'aria-label': `Round ${it.round}: ${it.reward} ${coinWord(it.reward)}, ${it.status}` },
+      { class: `path-chip path-${it.status}`, 'aria-label': `Round ${it.round}: ${it.reward} ${coinWord(it.reward)}${it.band ? `, ${it.band}` : ''}, ${it.status}` },
       h('span', { class: 'path-round', text: String(it.round) }),
       coins(it.reward),
+      it.band ? h('span', { class: 'path-band', text: it.band }) : null,
       it.size ? h('span', { class: 'path-size', text: `${it.size.columns}×${it.size.rows}` }) : null,
       h('span', { class: 'path-mark', text: it.status === 'completed' ? '✓' : it.status === 'skipped' || it.status === 'forfeited' ? '–' : it.status === 'current' ? '▲' : '' }),
     ),
   );
   const list = h('ol', { class: 'path' }, ...chips);
-  const label = path.scope === 'all' ? `Reward for each of the ${path.totalRounds} rounds` : 'Rewards coming up';
+  const what = path.showDifficulty ? 'Reward and difficulty band' : 'Reward';
+  const label = path.scope === 'all' ? `${what} for each of the ${path.totalRounds} rounds` : `${what} for the rounds coming up`;
   // Record exactly what was displayed, once per distinct content.
   const shown = JSON.stringify(path);
   if (shown !== S.previewShown) {
     S.previewShown = shown;
-    api.log('schedule_preview_shown', { scope: path.scope, count: path.count, showBoardSize: path.showBoardSize, totalRounds: path.totalRounds, items: path.items });
+    api.log('schedule_preview_shown', { scope: path.scope, count: path.count, showBoardSize: path.showBoardSize, showDifficulty: path.showDifficulty === true, previewVersion: path.version || null, totalRounds: path.totalRounds, items: path.items });
   }
   requestAnimationFrame(() => list.querySelector('.path-current')?.scrollIntoView({ block: 'nearest', inline: 'center' }));
-  return h('div', { class: 'path-box' }, h('span', { class: 'eyebrow', text: label }), list);
+  return h('div', { class: 'path-box' }, h('span', { class: 'eyebrow', text: label }), list, path.bandNote ? h('p', { class: 'fineprint', text: path.bandNote }) : null);
 }
 
 /** @param {any} r */
 function resultBanner(r) {
   if (!r) return null;
-  if (r.tutorial) return h('div', { class: 'banner banner-good' }, h('strong', { text: 'Tutorial done.' }), ' From here on, puzzles pay coins.');
+  if (r.tutorial) return h('div', { class: 'banner banner-good' }, h('strong', { text: 'Practice finished.' }), ' From here on, each puzzle shows its coin reward before you start.');
   if (r.skipped) return h('div', { class: 'banner' }, h('strong', { text: `Round ${r.round} skipped.` }), ' No coins for that one.');
+  if (r.practice) return h('div', { class: 'banner banner-good' }, h('strong', { text: 'Practice puzzle finished.' }), ` Score ${r.score}, target ${r.target}.`);
   return h(
     'div',
     { class: 'banner banner-good' },
-    h('strong', { text: `Round ${r.round} complete.` }),
+    h('strong', { text: `Round ${r.round} finished.` }),
     ` Score ${r.score}, target ${r.target}. `,
     h('span', { class: 'earned' }, '+', coins(r.reward)),
+    h('span', { class: 'banner-balance' }, ' You now have ', coins(S.state.balance), '.'),
   );
 }
 
-async function showHub() {
+/** An occasional question about the puzzle just played (calibration builds only). @param {any} due @param {() => void} rerender */
+function surveyCard(due, rerender) {
+  /** @type {Record<string, number>} */ const answers = {};
+  api.log('survey_shown', { round: due.round, version: due.version }, { offerId: due.offerId });
+  const submit = (/** @type {boolean} */ skipped) =>
+    guard(async () => {
+      setState((await api.call('POST', '/api/survey', skipped ? { offerId: due.offerId, skipped: true } : { offerId: due.offerId, answers })).state);
+      rerender();
+    });
+  const send = /** @type {HTMLButtonElement} */ (h('button', { class: 'btn btn-primary', type: 'button', text: 'Send', disabled: true, onClick: () => void submit(false) }));
+  return h(
+    'div',
+    { class: 'survey' },
+    h('span', { class: 'eyebrow', text: `About round ${due.round}` }),
+    ...due.questions.map((/** @type {any} */ q) => choiceQuestion(q, q.scale, (i) => {
+      answers[q.id] = i;
+      send.disabled = Object.keys(answers).length < due.questions.length;
+    })),
+    h('div', { class: 'hub-actions' }, h('button', { class: 'btn btn-plain', type: 'button', text: 'Skip the questions', onClick: () => void submit(true) }), send),
+  );
+}
+
+/** @param {'round' | 'practice'} [kind] */
+async function showHub(kind = 'round') {
   S.play = null;
-  const res = await api.call('POST', '/api/offer', { kind: 'round' });
+  rememberView(null);
+  const res = await api.call('POST', '/api/offer', { kind });
   if (res.finished) {
     await refreshState();
     return showSummary(true);
@@ -280,8 +359,9 @@ async function showHub() {
   await refreshState();
   const offer = res.offer;
   const st = S.state;
-  api.log('screen_shown', { screen: 'hub' });
-  api.log('offer_shown', { round: offer.round, totalRounds: offer.totalRounds, reward: offer.reward, columns: offer.puzzle.columns.length, target: offer.puzzle.target }, { offerId: offer.offerId });
+  const practice = offer.kind === 'practice';
+  api.log('screen_shown', { screen: 'hub', kind: offer.kind });
+  api.log('offer_shown', { kind: offer.kind, round: offer.round, totalRounds: offer.totalRounds, reward: offer.reward, band: offer.band || null, columns: offer.puzzle.columns.length, target: offer.puzzle.target, settlementText: settlementText(offer.reward) }, { offerId: offer.offerId });
   const start = /** @type {HTMLButtonElement} */ (
     h('button', {
       class: 'btn btn-primary btn-big',
@@ -296,21 +376,25 @@ async function showHub() {
         }),
     })
   );
+  const survey = st.survey?.due ? surveyCard(st.survey.due, () => void guard(() => showHub(kind))) : null;
   setScreen(
     'hub',
     h(
       'section',
       { class: 'panel panel-narrow' },
       resultBanner(S.lastResult),
+      survey,
       h(
         'div',
         { class: 'offer' },
-        h('span', { class: 'eyebrow', text: `Round ${offer.round} of ${offer.totalRounds}` }),
-        h('div', { class: 'offer-reward' }, h('span', { class: 'offer-label', text: 'Reward for completing this puzzle' }), coins(offer.reward, 'coins-big')),
-        h('p', { class: 'fineprint', text: 'Paid once when you reach the target. Scoring above the target does not change it.' }),
+        h('span', { class: 'eyebrow', text: practice ? `Practice puzzle ${offer.round}` : `Round ${offer.round} of ${offer.totalRounds}` }),
+        h('div', { class: 'offer-reward' }, h('span', { class: 'offer-label', text: practice ? 'Unpaid practice: no coins' : 'Reward for finishing this puzzle' }), practice ? null : coins(offer.reward, 'coins-big')),
+        offer.band ? h('p', { class: 'offer-band' }, 'Difficulty band: ', h('strong', { text: offer.band })) : null,
+        h('p', { class: 'fineprint', text: settlementText(offer.reward) }),
         start,
       ),
-      rewardPathView(st.rewardPath),
+      practice ? null : rewardPathView(st.rewardPath),
+      st.coinsHelp && !practice ? h('p', { class: 'fineprint coins-help', text: st.coinsHelp }) : null,
       h(
         'div',
         { class: 'hub-actions' },
@@ -319,7 +403,7 @@ async function showHub() {
       ),
     ),
   );
-  start.focus({ preventScroll: true });
+  if (!survey) start.focus({ preventScroll: true });
 }
 
 // ------------------------------------------------------------------ play
@@ -327,30 +411,28 @@ async function showHub() {
 /** @param {any} offer @param {any} attempt */
 function showPlay(offer, attempt) {
   const mount = h('div', { class: 'play-mount' });
-  setScreen(
-    'play',
-    h(
-      'section',
-      { class: 'panel play' },
-      h('div', { class: 'play-head' }, h('span', { class: 'eyebrow', text: `Round ${offer.round} of ${offer.totalRounds}` }), h('span', { class: 'reward-chip' }, 'Reward ', coins(offer.reward))),
-      mount,
-    ),
-  );
+  const practice = offer.kind === 'practice';
+  setScreen('play', h('section', { class: 'panel play' }, h('div', { class: 'play-head' }, h('span', { class: 'eyebrow', text: practice ? `Practice puzzle ${offer.round} (no coins)` : `Round ${offer.round} of ${offer.totalRounds}` })), mount));
   api.log('screen_shown', { screen: 'play' }, { offerId: offer.offerId, attemptId: attempt.attemptId });
   S.play = new PlayController({
     offer,
     attempt,
     mount,
-    skipAllowed: S.state.rules.skipAllowed,
+    mode: 'round',
+    // After-schedule practice is outside the schedule: it can always be passed over.
+    skipAllowed: practice || S.state.rules.skipAllowed,
+    onHelp: () => void help(),
     onComplete: (res) => {
-      S.state = res.state;
-      renderTopbar();
-      S.lastResult = { round: offer.round, score: res.score, target: res.target, reward: res.reward };
-      void guard(showHub);
+      setState(res.state);
+      S.lastResult = practice ? { practice: true, score: res.score, target: res.target } : { round: offer.round, score: res.score, target: res.target, reward: res.reward };
+      void guard(() => showHub(practice ? 'practice' : 'round'));
     },
     onSkipped: () => {
-      S.lastResult = { round: offer.round, skipped: true };
-      void guard(showHub);
+      S.lastResult = practice ? null : { round: offer.round, skipped: true };
+      void guard(async () => {
+        await refreshState();
+        await showHub(practice ? 'practice' : 'round');
+      });
     },
     onLeave: () => void guard(leave),
   });
@@ -369,48 +451,64 @@ async function leave() {
 /** @param {boolean} finished */
 function showSummary(finished) {
   S.play = null;
-  const sum = S.state.summary;
+  rememberView(null);
+  const st = S.state;
+  const sum = st.summary;
   const done = finished || sum.overall.finished;
-  api.log('summary_shown', { finished: done, session: sum.session, overall: { completed: sum.overall.completed, roundsClosed: sum.overall.roundsClosed, totalRounds: sum.overall.totalRounds }, balance: sum.balance });
+  api.log('summary_shown', { finished: done, session: sum.session, overall: { completed: sum.overall.completed, skipped: sum.overall.skipped, roundsClosed: sum.overall.roundsClosed, totalRounds: sum.overall.totalRounds }, balance: sum.balance });
   api.log('screen_shown', { screen: 'summary' });
   const stat = (/** @type {string} */ label, /** @type {Node | string} */ value) => h('div', { class: 'stat' }, h('span', { class: 'stat-label', text: label }), h('span', { class: 'stat-value' }, value));
+  const o = sum.overall;
+  const continueSession = (/** @type {() => Promise<void>} */ then) => () =>
+    void guard(async () => {
+      if (st.sessionEnded) setState((await api.newSession()).state);
+      await then();
+    });
+  /** @type {(HTMLElement | null)[]} */ const nextActions = [h('button', { class: 'btn btn-plain', type: 'button', text: 'Postcards', onClick: () => void openCards() })];
+  if (!done) nextActions.push(h('button', { class: 'btn btn-primary', type: 'button', text: 'Keep playing', onClick: continueSession(() => showHub('round')) }));
+  else if (st.afterSchedule?.replay) {
+    // Showcase only: play the same example sequence again. Coins and postcards stay.
+    nextActions.push(
+      h('button', {
+        class: 'btn btn-primary',
+        type: 'button',
+        text: 'Play again',
+        onClick: continueSession(async () => {
+          setState((await api.call('POST', '/api/replay', {})).state);
+          S.lastResult = null;
+          await showHub('round');
+        }),
+      }),
+    );
+  } else if (st.afterSchedule?.practice) nextActions.push(h('button', { class: 'btn btn-primary', type: 'button', text: 'Play practice puzzles (no coins)', onClick: continueSession(() => showHub('practice')) }));
   setScreen(
     'summary',
     h(
       'section',
       { class: 'panel panel-narrow' },
-      h('span', { class: 'eyebrow', text: done ? 'All rounds finished' : 'Session summary' }),
-      h('h1', { text: done ? 'That was the last puzzle.' : 'See you next time.' }),
+      h('span', { class: 'eyebrow', text: done ? 'All rounds finished' : 'Summary' }),
+      h('h1', { text: done ? 'That was the last round.' : 'See you next time.' }),
+      h('div', { class: 'stats-group' }, h('span', { class: 'eyebrow', text: 'This visit' }), h('div', { class: 'stats' }, stat('Puzzles finished', String(sum.session.completed)), stat('Coins earned', coins(sum.session.earned)))),
       h(
         'div',
-        { class: 'stats' },
-        stat('Puzzles completed this visit', String(sum.session.completed)),
-        stat('Coins earned this visit', coins(sum.session.earned)),
-        stat('Your coins', coins(sum.balance)),
-        stat('Rounds played so far', `${sum.overall.roundsClosed} of ${sum.overall.totalRounds}`),
+        { class: 'stats-group' },
+        h('span', { class: 'eyebrow', text: 'Altogether' }),
+        h('div', { class: 'stats' }, stat('Puzzles finished', `${o.completed} of ${o.totalRounds}`), stat('Your coins now', coins(sum.balance))),
+        o.skipped ? h('p', { class: 'fineprint', text: `${o.skipped} round${o.skipped === 1 ? ' was' : 's were'} skipped, so ${o.roundsClosed} of ${o.totalRounds} rounds are behind you.` }) : null,
       ),
+      h('p', { class: 'fineprint', text: 'A visit runs from opening the game until you leave or are away for a while. Coins you spent on postcards are not in "Your coins now".' }),
+      !done && sum.open
+        ? h('p', {
+            class: 'banner',
+            text: sum.open.atTarget
+              ? `Round ${sum.open.round} is saved at its target, but it is not finished: ${sum.open.rewardOffered > 0 ? `its ${sum.open.rewardOffered} ${coinWord(sum.open.rewardOffered)} are collected` : 'it is closed'} when you press Finish.`
+              : `Round ${sum.open.round} is saved as you left it.`,
+          })
+        : null,
       done
-        ? h('p', { class: 'lede', text: 'Thanks for playing this beta. Your coins stay yours: you can still trade them for postcards.' })
-        : h('p', { class: 'lede', text: 'Your place and your coins are saved in this browser. Come back any time to continue.' }),
-      h(
-        'div',
-        { class: 'hub-actions' },
-        h('button', { class: 'btn btn-plain', type: 'button', text: 'Postcards', onClick: () => void openCards() }),
-        done
-          ? null
-          : h('button', {
-              class: 'btn btn-primary',
-              type: 'button',
-              text: 'Keep playing',
-              onClick: () =>
-                void guard(async () => {
-                  const res = await api.newSession();
-                  S.state = res.state;
-                  renderTopbar();
-                  await showHub();
-                }),
-            }),
-      ),
+        ? h('p', { class: 'lede', text: st.afterSchedule?.replay ? 'You can play the sequence again, or pick another one with the DEMO button. Your coins and postcards stay.' : st.afterSchedule?.practice ? 'Your coins stay yours and can still be traded for postcards. You can keep playing unpaid practice puzzles, or come back later.' : 'Thank you for playing. Your coins stay yours: you can come back any time to trade them for postcards.' })
+        : h('p', { class: 'lede', text: 'Your place and your coins are saved in this browser. Come back any time to continue with the same round.' }),
+      h('div', { class: 'hub-actions' }, ...nextActions),
     ),
   );
 }
@@ -418,6 +516,10 @@ function showSummary(finished) {
 // ------------------------------------------------------------------ cards
 
 async function openCards() {
+  if (S.state?.cards && S.state.cards.available === false) {
+    toast('Postcards open once the puzzles start.');
+    return;
+  }
   if (S.play) {
     // Mid-puzzle: keep the board; the catalog is offered between puzzles.
     toast('Finish or leave this puzzle to visit the postcards.');
@@ -425,12 +527,16 @@ async function openCards() {
   }
   const from = document.getElementById('screen')?.dataset.screen;
   api.log('screen_shown', { screen: 'cards', from });
+  rememberView('cards');
   await showCards({
     onBalance: (balance) => {
       S.state.balance = balance;
       renderTopbar();
     },
-    onBack: () => void guard(route),
+    onBack: () => {
+      rememberView(null);
+      void guard(route);
+    },
   });
 }
 
@@ -442,7 +548,7 @@ function mountDevTools() {
   if (!dev) return;
   const showcase = dev.showcase === true;
   const select = /** @type {HTMLSelectElement} */ (h('select', { class: 'dev-select', 'aria-label': 'Sequence' }, ...dev.arms.map((/** @type {any} */ a) => h('option', { value: a.id, text: `${a.id}${a.weight || showcase ? '' : ' (manual only)'}` }))));
-  select.value = dev.armId;
+  if (dev.armId) select.value = dev.armId;
   const describe = h('p', { class: 'fineprint dev-describe' });
   const showDescription = () => {
     describe.textContent = dev.arms.find((/** @type {any} */ a) => a.id === select.value)?.label || '';
@@ -463,7 +569,7 @@ function mountDevTools() {
     'div',
     { class: 'dev-panel', hidden: true },
     h('strong', { text: showcase ? 'Showcase controls' : 'Development tools' }),
-    h('p', { class: 'fineprint', text: showcase ? `Current sequence: ${dev.armId}. These controls exist only in this showcase.` : `Arm: ${dev.armId} (${dev.assignedBy}). Not shown to participants.` }),
+    h('p', { class: 'fineprint', text: showcase ? `Current sequence: ${dev.armId}. These controls exist only in this showcase.` : `Arm: ${dev.armId || 'not assigned yet'}${dev.bundleId ? `, bundle ${dev.bundleId}` : ''} (${dev.assignedBy || 'pending'}). Not shown to participants.` }),
     h('label', { class: 'dev-row' }, showcase ? 'Switch sequence and restart' : 'Switch arm and restart', select),
     describe,
     h('label', { class: 'dev-row' }, resetTutorial, ' also replay tutorial'),
@@ -522,8 +628,10 @@ function toggleDevTools() {
 async function route() {
   const st = S.state;
   if (st.tutorial.required && !st.tutorial.done) return showLanding();
+  if (st.baseline?.due) return showBaseline();
+  if (rememberedView() === 'cards' && st.cards?.available !== false) return openCards();
   if (st.sessionEnded) return showSummary(false);
-  return showHub();
+  return showHub('round');
 }
 
 async function boot() {

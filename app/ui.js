@@ -85,6 +85,45 @@ export function dialog(opts) {
   });
 }
 
+/**
+ * Open a dialog that stays open until it is closed, for content with its own
+ * controls (a postcard with Save and Copy buttons, the help page).
+ * `build` receives the body element and a close function.
+ * @param {{ title: string, wide?: boolean, full?: boolean, build: (body: HTMLElement, close: () => void) => void }} opts
+ * @returns {{ close: () => void, closed: Promise<void> }}
+ */
+export function openPanel(opts) {
+  const previous = /** @type {HTMLElement | null} */ (document.activeElement);
+  /** @type {() => void} */ let done = () => {};
+  const closed = /** @type {Promise<void>} */ (new Promise((resolve) => (done = resolve)));
+  const close = () => {
+    if (!backdrop.isConnected) return;
+    document.removeEventListener('keydown', onKey, true);
+    backdrop.remove();
+    previous?.focus?.();
+    done();
+  };
+  const onKey = (/** @type {KeyboardEvent} */ e) => {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      close();
+    }
+  };
+  const body = h('div', { class: 'dialog-body' });
+  const box = h(
+    'div',
+    { class: `dialog${opts.wide ? ' dialog-wide' : ''}${opts.full ? ' dialog-full' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': opts.title },
+    h('div', { class: 'dialog-head' }, h('h2', { class: 'dialog-title', text: opts.title }), h('button', { class: 'btn btn-plain dialog-x', type: 'button', text: 'Close', onClick: close })),
+    body,
+  );
+  const backdrop = h('div', { class: 'backdrop', onClick: (/** @type {MouseEvent} */ e) => e.target === backdrop && close() }, box);
+  document.body.append(backdrop);
+  document.addEventListener('keydown', onKey, true);
+  opts.build(body, close);
+  /** @type {HTMLElement | null} */ (box.querySelector('.btn-primary') || box.querySelector('button'))?.focus();
+  return { close, closed };
+}
+
 /** Replace the contents of the main screen area. @param {string} name @param {...Node} nodes */
 export function setScreen(name, ...nodes) {
   const screen = /** @type {HTMLElement} */ (document.getElementById('screen'));

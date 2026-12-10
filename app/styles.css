@@ -634,7 +634,7 @@ input {
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
-  outline: none;
+  outline: none; /* the frame around it shows keyboard focus (.board-scroll:focus-within) */
 }
 
 .hud-hint {
@@ -1042,5 +1042,493 @@ input {
   * {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+/* ================================================================ ui-2 additions */
+
+/* ---- board frame: guides fixed at the left, grid that can pan, overview strip */
+
+.board-well {
+  display: block;
+  overflow: visible;
+  padding: 4px 0;
+}
+
+.board-frame {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.board-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  max-width: 100%;
+}
+
+.board-guides {
+  display: block;
+  flex: none;
+}
+
+.board-scroll {
+  overflow: hidden;
+  flex: none;
+}
+
+.board-zoomed .board-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  touch-action: pan-x pan-y;
+}
+
+.board-zoomed .board {
+  touch-action: pan-x pan-y;
+}
+
+.board-scroll:focus-within {
+  outline: var(--px) solid var(--focus);
+  outline-offset: 1px;
+}
+
+.board-mini {
+  display: block;
+  image-rendering: pixelated;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.board-mini-label {
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* ---- score area */
+
+.hud-row {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 6px 20px;
+}
+
+.hud-reward {
+  margin-left: auto;
+  align-items: flex-end;
+}
+
+.hud-spacers {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 29px;
+}
+
+.hud-spacers .hud-spacers-n {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.hud-spacers .pips {
+  justify-content: flex-start;
+  margin: 0;
+}
+
+.hud-score {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.hud-delta {
+  font-size: 13px;
+  padding: 0 4px;
+  border: var(--px) solid var(--line);
+  line-height: 1.4;
+}
+
+.hud-delta:empty {
+  display: none;
+}
+
+.delta-up {
+  color: var(--good);
+  border-color: var(--good);
+}
+
+.delta-down {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+
+.delta-flat {
+  color: var(--muted);
+}
+
+.hud-need {
+  font-size: 17px;
+  font-weight: 700;
+  margin-top: 6px;
+}
+
+.need-done {
+  color: var(--good);
+}
+
+.gapbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.gapbar .bar {
+  flex: 1;
+  margin-top: 0;
+}
+
+.gapbar-end {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.hud-breakdown {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 4px;
+  min-height: 18px;
+}
+
+.board-status {
+  min-height: 3.2em;
+  font-size: 13px;
+  margin: 6px 0;
+  padding: 6px 8px;
+  border: var(--px) solid var(--line);
+  background: var(--bg);
+}
+
+.status-warn {
+  border-color: var(--warn);
+}
+
+.keys-help {
+  font-size: 11px;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .keys-help {
+    display: none;
+  }
+}
+
+.play-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  background: var(--panel);
+  border-top: var(--px) solid var(--line);
+  padding: 8px 0 calc(6px + env(safe-area-inset-bottom));
+}
+
+.play-actions .finish {
+  margin-left: auto;
+}
+
+/* ---- tutorial examples */
+
+.lesson-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.lesson-title {
+  font-size: 17px;
+  margin: 2px 0 8px;
+}
+
+.coach {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  border: var(--px) solid var(--gold);
+  background: #241f14;
+  padding: 8px 10px;
+  margin: 12px 0 8px;
+}
+
+.coach::before {
+  content: '';
+  position: absolute;
+  top: -10px;
+  left: var(--arrow-x, 50%);
+  margin-left: -8px;
+  border: 8px solid transparent;
+  border-top: 0;
+  border-bottom-color: var(--gold);
+}
+
+.coach-text {
+  margin: 0;
+  flex: 1 1 240px;
+}
+
+.practice-say {
+  border-left: 4px solid var(--gold);
+  padding: 2px 0 2px 10px;
+  margin: 6px 0 10px;
+}
+
+.lesson .board-status:not(.status-warn) {
+  display: none;
+}
+
+/* ---- landing, questions, summary */
+
+.consent {
+  text-align: left;
+  border: var(--px) solid var(--line);
+  background: var(--bg);
+  padding: 10px 12px;
+  margin: 0 0 14px;
+}
+
+.consent p {
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+
+.question {
+  margin: 12px 0;
+}
+
+.question-text {
+  margin: 0 0 6px;
+  font-weight: 700;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.choice {
+  min-height: 40px;
+  padding: 6px 10px;
+  background: var(--bg);
+  border: var(--px) solid var(--line);
+  cursor: pointer;
+}
+
+.choice[aria-pressed='true'] {
+  border-color: var(--gold);
+  background: #2a2416;
+}
+
+.survey {
+  border: var(--px) solid var(--line);
+  background: var(--panel-2);
+  padding: 10px;
+  margin-bottom: 14px;
+}
+
+.stats-group {
+  margin-top: 12px;
+}
+
+.stats-group .stats {
+  margin: 4px 0 6px;
+}
+
+.offer-band {
+  margin: 6px 0 0;
+}
+
+.path-band {
+  font-size: 10px;
+  color: var(--text);
+}
+
+.banner-balance {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.coins-help {
+  text-align: center;
+}
+
+/* ---- help and persistent dialogs */
+
+.dialog-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.dialog-x {
+  min-height: 36px;
+  padding: 4px 10px;
+}
+
+.dialog-full {
+  width: min(760px, 100%);
+}
+
+.dialog-body h3 {
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 14px 0 6px;
+}
+
+.help-list {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.help-list li {
+  margin-bottom: 6px;
+}
+
+/* ---- postcards */
+
+.card-status {
+  min-height: 1.5em;
+  text-align: center;
+  font-size: 13px;
+  margin: 6px 0;
+}
+
+.card-status-good {
+  color: var(--good);
+}
+
+.card-status-warn {
+  color: var(--warn);
+}
+
+.preview-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.card-tile:not(.card-owned) .card-art {
+  opacity: 0.82;
+}
+
+.card-owned .card-art {
+  outline: var(--px) solid var(--good);
+  outline-offset: 2px;
+}
+
+/* ---- narrow screens: a compact play screen, so the board keeps the room */
+
+@media (max-width: 480px) {
+  .play-head {
+    margin-bottom: 4px;
+  }
+
+  .hud {
+    margin-bottom: 4px;
+  }
+
+  .hud-row {
+    gap: 2px 14px;
+    align-items: flex-start;
+  }
+
+  .hud-label {
+    font-size: 10px;
+    letter-spacing: 0.04em;
+  }
+
+  .hud-spacers {
+    min-height: 0;
+  }
+
+  /* The count is written out next to them; the row of marks is left to wider screens. */
+  .hud-spacers .pips {
+    display: none;
+  }
+
+  .hud-need {
+    font-size: 15px;
+    margin-top: 2px;
+  }
+
+  .gapbar {
+    margin-top: 2px;
+  }
+
+  .hud-breakdown {
+    font-size: 11px;
+    line-height: 1.35;
+    min-height: 0;
+    margin-top: 2px;
+  }
+
+  .board-well {
+    padding: 2px 0;
+  }
+
+  .board-status {
+    font-size: 12px;
+    line-height: 1.35;
+    min-height: 3.1em;
+    margin: 4px 0;
+    padding: 4px 6px;
+  }
+
+  .play-actions {
+    gap: 6px;
+    padding-top: 6px;
+  }
+
+  .play-actions .btn {
+    flex: 1 1 0;
+    min-height: 44px;
+    padding: 6px 2px;
+    font-size: 13px;
+    letter-spacing: 0;
+  }
+
+  /* Finish sits above the smaller buttons and spans the screen. */
+  .play-actions .finish {
+    order: -1;
+    flex: 1 0 100%;
+    min-height: 46px;
+    font-size: 15px;
+    margin-left: 0;
+  }
+
+  #app:has(.play-actions) {
+    padding-bottom: calc(4px + env(safe-area-inset-bottom));
+  }
+
+  .play:has(.play-actions),
+  .tutorial:has(.play-actions) {
+    padding-bottom: 0;
   }
 }
