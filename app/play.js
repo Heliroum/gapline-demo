@@ -293,7 +293,7 @@ export class PlayController {
     const allowed = this.o.allowMove ? this.o.allowMove(move) : true;
     if (allowed !== true) {
       this.view.shake(cell.col);
-      this.setStatus(typeof allowed === 'string' ? allowed : 'Use the marked brick for this step.', 'warn');
+      this.setStatus(typeof allowed === 'string' ? allowed : 'Use the brick the arrow points at for this step.', 'warn');
       return;
     }
     const reason = checkMove(this.puzzle, this.board, move);

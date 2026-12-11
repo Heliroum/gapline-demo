@@ -81,7 +81,8 @@ export function dialog(opts) {
     const backdrop = h('div', { class: 'backdrop', onClick: (/** @type {MouseEvent} */ e) => e.target === backdrop && close(null) }, box);
     document.body.append(backdrop);
     document.addEventListener('keydown', onKey, true);
-    /** @type {HTMLElement | null} */ (box.querySelector('.btn-primary') || box.querySelector('button'))?.focus();
+    // Focus the main action without scrolling to it: a long panel (Help) opens at its top.
+  /** @type {HTMLElement | null} */ (box.querySelector('.btn-primary') || box.querySelector('button'))?.focus({ preventScroll: true });
   });
 }
 
@@ -120,7 +121,8 @@ export function openPanel(opts) {
   document.body.append(backdrop);
   document.addEventListener('keydown', onKey, true);
   opts.build(body, close);
-  /** @type {HTMLElement | null} */ (box.querySelector('.btn-primary') || box.querySelector('button'))?.focus();
+  // Focus the main action without scrolling to it: a long panel (Help) opens at its top.
+  /** @type {HTMLElement | null} */ (box.querySelector('.btn-primary') || box.querySelector('button'))?.focus({ preventScroll: true });
   return { close, closed };
 }
 

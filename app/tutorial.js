@@ -4,7 +4,9 @@
  * without help.
  *
  * Each example asks for an action on a tiny board and then says, next to the
- * board, what that action did and why the score changed. The examples cover
+ * board, what that action did and why the score changed. A key to the tiles
+ * sits above each board, and the cell to use is marked by an arrow beside it,
+ * never by changing how the tile itself is drawn. The examples cover
  * placing a spacer (the whole stack above it moves), taking one back, the
  * limited number of spacers, full-row bonuses, and a move that costs points
  * before it pays off. They are demonstrations on made-up boards and are not
@@ -17,6 +19,7 @@
 import { api } from './api.js';
 import { h, openPanel, setScreen } from './ui.js';
 import { PlayController, localTransport } from './play.js';
+import { tileLegend } from './board.js';
 import { parseMove } from '../engine/engine.js';
 
 const LESSONS_DONE = 'gapline.lessonsDone';
@@ -64,6 +67,7 @@ export function runLessons(host, lessons, opts) {
         h('div', { class: 'dots', 'aria-hidden': 'true' }, ...lessons.map((_, k) => h('span', { class: `dot${k === lessonIndex ? ' dot-on' : k < lessonIndex ? ' dot-done' : ''}` }))),
       ),
       h('h2', { class: 'lesson-title', text: lesson.title }),
+      tileLegend(),
       mount,
     );
     const expected = () => /** @type {import('../engine/engine.js').Move} */ (parseMove(steps[stepIndex].do));
@@ -77,7 +81,7 @@ export function runLessons(host, lessons, opts) {
         if (!waiting) return 'Press Next to go on.';
         const want = expected();
         if (move.col === want.col && move.pos === want.pos && move.op === want.op) return true;
-        return want.op === '+' ? 'For this step, use the marked brick.' : 'For this step, tap the marked spacer.';
+        return want.op === '+' ? 'For this step, use the brick the arrow points at.' : 'For this step, tap the spacer the arrow points at.';
       },
       onMove: (_move, before, after) => {
         const step = steps[stepIndex];

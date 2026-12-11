@@ -11,7 +11,7 @@ import { h, coins, coinWord, toast, dialog, openPanel, setScreen } from './ui.js
 import { PlayController, settlementText } from './play.js';
 import { showCards } from './cards.js';
 import { showTutorial, replayLessons } from './tutorial.js';
-import { drawBrick, drawToken } from './board.js';
+import { drawBrick, drawGuideBrick, drawToken, tileLegend } from './board.js';
 
 /** @type {{ state: any, lastResult: any, play: PlayController | null, previewShown: string }} */
 const S = { state: null, lastResult: null, play: null, previewShown: '' };
@@ -64,7 +64,7 @@ function logo() {
   const size = 11;
   const canvas = /** @type {HTMLCanvasElement} */ (h('canvas', { class: 'logo', width: String(size * 4), height: String(size), 'aria-hidden': 'true' }));
   const g = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
-  ['A', 'C', 'G', 'T'].forEach((t, i) => drawBrick(g, i * size, 0, size, /** @type {any} */ (t), { lit: true }));
+  ['A', 'C', 'G', 'T'].forEach((t, i) => drawGuideBrick(g, i * size, 0, size, /** @type {any} */ (t)));
   return canvas;
 }
 
@@ -108,11 +108,13 @@ async function help() {
       const list = (/** @type {string[]} */ items) => h('ul', { class: 'help-list' }, ...items.map((t) => h('li', { text: t })));
       body.append(
         h('h3', { text: 'How to play' }),
+        tileLegend({ types: true }),
         list([
-          'Each column is a stack of bricks. The guide at the left of a row shows which symbols score in that row. A brick scores 1 when its symbol is in its row\'s guide; scoring bricks are lit.',
+          'Each column is a stack of bricks. The guide at the left of a row shows which symbols score in that row. A brick scores 1 when its symbol is in its row\'s guide.',
+          'A brick\'s symbol and colour are the same wherever it is. While it scores, the tile around the symbol is pale and has an inner frame; otherwise the tile is dark with a grey edge.',
           'Tap a brick to slide a spacer under it. That brick and everything above it in the column move up one row.',
           'Tap a spacer to take it back; the stack above drops one row. Each puzzle has a fixed number of spacers, and a column cannot rise past the top row.',
-          'A row in which every column has a scoring brick is a full row. Full rows add a bonus: 15% of the bricks in full rows, added up over the board and rounded up. Wider boards have more bricks per row, so a full row is worth more there.',
+          'A row in which every column has a scoring brick is a full row, marked in gold along the row. Full rows add a bonus: 15% of the bricks in full rows, added up over the board and rounded up. Wider boards have more bricks per row, so a full row is worth more there.',
           'A move can lower the score before a later move raises it. Undo takes back your last action, including a Reset.',
           'When the score reaches the target, press Finish to end the puzzle and collect its coins. The coins are fixed in advance and do not depend on how far above the target you score. Score and coins are separate things.',
         ]),

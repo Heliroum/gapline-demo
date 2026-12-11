@@ -8,10 +8,22 @@
  * A configuration can pin the version it was calibrated for (`ui.requiredVersion`);
  * the server refuses to run a data-collecting phase on a different one.
  */
-export const UI_VERSION = 'ui-2';
+export const UI_VERSION = 'ui-3';
 
 /** What changed, newest first. Part of the record, not shown to players. */
 export const UI_HISTORY = [
+  {
+    version: 'ui-3',
+    date: '2026-12-10',
+    changes: [
+      'Tiles redrawn so a brick keeps one look for its identity: the symbol has the same shape and colour in every state, with a dark outline',
+      'Scoring is shown by a pale face in the type\'s tint and a dark inset frame, no longer by swapping the colours of symbol and face',
+      'Row guides are chips on the neutral dark face with clipped corners; their symbols are sized like the bricks\' wherever the strip allows',
+      'Selection is white corner brackets outside the tile; the tutorial cue is an arrow beside the cell; full rows show gold along the row and at both ends',
+      'Overview strip follows the same code (pale square scores); tile legend added to the examples and to Help (tutorial-v3)',
+      'Symbol masks, type mapping and symbol scale on the board are unchanged from ui-2',
+    ],
+  },
   {
     version: 'ui-2',
     date: '2026-12-10',
