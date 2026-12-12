@@ -5,7 +5,7 @@
  *
  * Each example asks for an action on a tiny board and then says, next to the
  * board, what that action did and why the score changed. A key to the tiles
- * sits above each board, and the cell to use is marked by an arrow beside it,
+ * sits below each board, and the cell to use is marked by an arrow beside it,
  * never by changing how the tile itself is drawn. The examples cover
  * placing a spacer (the whole stack above it moves), taking one back, the
  * limited number of spacers, full-row bonuses, and a move that costs points
@@ -17,7 +17,7 @@
  * tutorial a participant saw is part of the recorded configuration version.
  */
 import { api } from './api.js';
-import { h, openPanel, setScreen } from './ui.js';
+import { h, icon, openPanel, setScreen } from './ui.js';
 import { PlayController, localTransport } from './play.js';
 import { tileLegend } from './board.js';
 import { parseMove } from '../engine/engine.js';
@@ -43,7 +43,7 @@ function sessionSet(key, value) {
 
 /**
  * Run the examples one after another inside `host`.
- * @param {HTMLElement} host @param {any[]} lessons @param {{ onDone: () => void, lastLabel: string, version?: string }} opts
+ * @param {HTMLElement} host @param {any[]} lessons @param {{ onDone: () => void, lastLabel: string, version?: string, onPlay?: (c: PlayController) => void }} opts
  */
 export function runLessons(host, lessons, opts) {
   let lessonIndex = 0;
@@ -57,7 +57,8 @@ export function runLessons(host, lessons, opts) {
     let waiting = true;
     const coachText = h('p', { class: 'coach-text' });
     const next = /** @type {HTMLButtonElement} */ (h('button', { class: 'btn btn-primary', type: 'button', text: 'Next' }));
-    const coach = h('div', { class: 'coach', role: 'status', 'aria-live': 'polite' }, coachText, next);
+    const cue = h('strong', { class: 'cue' });
+    const coach = h('div', { class: 'coach', role: 'status', 'aria-live': 'polite' }, cue, coachText, next);
     const mount = h('div', { class: 'play-mount lesson' });
     host.replaceChildren(
       h(
@@ -67,8 +68,8 @@ export function runLessons(host, lessons, opts) {
         h('div', { class: 'dots', 'aria-hidden': 'true' }, ...lessons.map((_, k) => h('span', { class: `dot${k === lessonIndex ? ' dot-on' : k < lessonIndex ? ' dot-done' : ''}` }))),
       ),
       h('h2', { class: 'lesson-title', text: lesson.title }),
-      tileLegend(),
       mount,
+      tileLegend(),
     );
     const expected = () => /** @type {import('../engine/engine.js').Move} */ (parseMove(steps[stepIndex].do));
     const controller = new PlayController({
@@ -87,6 +88,8 @@ export function runLessons(host, lessons, opts) {
         const step = steps[stepIndex];
         waiting = false;
         controller.hint(null);
+        coach.classList.add('answered');
+        cue.replaceChildren(icon('check'), 'Move made');
         coachText.textContent = String(step.after).replace('{delta}', `Score ${before.detail.score} → ${after.detail.score}`);
         const lastStep = stepIndex === steps.length - 1;
         next.textContent = !lastStep ? 'Next' : lessonIndex === lessons.length - 1 ? opts.lastLabel : 'Next example';
@@ -96,6 +99,7 @@ export function runLessons(host, lessons, opts) {
       },
     });
     play = controller;
+    opts.onPlay?.(controller);
     mount.querySelector('.board-well')?.after(coach);
 
     const showStep = () => {
@@ -103,14 +107,13 @@ export function runLessons(host, lessons, opts) {
       const want = expected();
       waiting = true;
       next.hidden = true;
+      coach.classList.remove('answered');
+      cue.replaceChildren(icon('tiles'), 'Try it');
       coachText.textContent = step.say;
+      controller.setStatus('');
+      controller.view.canvas.setAttribute('aria-description', step.say + ' Column ' + (want.col + 1) + ', row ' + (want.pos + 1) + '.');
+      controller.view.canvas.focus({ preventScroll: true });
       controller.hint({ col: want.col, row: want.pos });
-      // Point the coach at the cell it is talking about.
-      requestAnimationFrame(() => {
-        const cell = controller.view.cellRect(want.col, want.pos);
-        const box = coach.getBoundingClientRect();
-        coach.style.setProperty('--arrow-x', `${Math.max(12, Math.min(box.width - 12, cell.left + cell.width / 2 - box.left))}px`);
-      });
       api.log('tutorial_step_shown', { lesson: lesson.id, step: step.id, version: opts.version });
     };
     next.addEventListener('click', () => {
@@ -155,7 +158,7 @@ export async function showTutorial(ctx) {
       'tutorial',
       h(
         'section',
-        { class: 'panel tutorial' },
+        { class: 'panel tutorial practice' },
         h('div', { class: 'lesson-head' }, h('span', { class: 'eyebrow', text: 'Practice puzzle' })),
         h('p', { class: 'coach-text practice-say', text: ctx.tutorial.practiceText || 'Your turn. Raise the score to the target, then press Finish practice.' }),
         mount,
@@ -178,7 +181,7 @@ export async function showTutorial(ctx) {
   const host = h('section', { class: 'panel tutorial' });
   setScreen('tutorial', host);
   api.log('screen_shown', { screen: 'tutorial_examples', version });
-  runLessons(host, lessons, { lastLabel: 'Start the practice puzzle', version, onDone: () => void practice() });
+  runLessons(host, lessons, { lastLabel: 'Start the practice puzzle', version, onPlay: ctx.onPlay, onDone: () => void practice() });
 }
 
 /** Replay the examples in a panel, from Help. @param {any} tutorial */

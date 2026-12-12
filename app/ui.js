@@ -25,6 +25,35 @@ export function h(tag, props, ...kids) {
   return el;
 }
 
+/** Small line icons. Buttons always have visible text or an accessible name. */
+const paths = {
+  book: 'M12 6c-3-2-6-2-10-1v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1v14',
+  sliders: 'M3 7h3m5 0h10M3 17h10m5 0h3M6 7a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0m7 10a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0',
+  help: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 5 2.3c-1.2 1-2 1.2-2 2.7m0 3h.01',
+  undo: 'M9 5 3 11l6 6M3 11h11a6 6 0 0 1 6 6v2',
+  reset: 'M4 4v6h6M4 10a8.5 8.5 0 1 1 0 5',
+  skip: 'M5 5v14l10-7zM19 5v14',
+  leave: 'M10 4H4v16h6M9 12h12m-5-5 5 5-5 5',
+  picture: 'M3 4h18v16H3zM3 17l6-6 4 4 3-3 5 5M15 8h.01',
+  check: 'm4 12 5 5L20 6',
+  play: 'M6 4v16l14-8z',
+  tiles: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+};
+
+/** @param {keyof typeof paths} name */
+export function icon(name) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', 'icon');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', paths[name]);
+  if (name === 'play') path.setAttribute('fill', 'currentColor');
+  svg.append(path);
+  return svg;
+}
+
 /** A coin amount with its icon, e.g. "+10" next to a pixel coin. @param {number | string} amount @param {string} [extraClass] */
 export function coins(amount, extraClass = '') {
   return h('span', { class: `coins ${extraClass}`.trim() }, h('span', { class: 'coin', 'aria-hidden': 'true' }), h('span', { class: 'coins-n', text: String(amount) }));
@@ -47,6 +76,19 @@ export function toast(message, tone = 'info') {
   }, 2600);
 }
 
+/** Temporarily take the game and its shortcuts out of the tab order.
+ * @param {HTMLElement} backdrop
+ */
+function mountDialog(backdrop) {
+  const behind = [document.getElementById('app'), document.getElementById('dev')];
+  document.body.append(backdrop);
+  for (const root of behind) if (root) root.inert = true;
+  return () => {
+    backdrop.remove();
+    for (const root of behind) if (root) root.inert = false;
+  };
+}
+
 /**
  * Show a dialog. Resolves with the id of the button pressed (or null when dismissed).
  * @param {{ title: string, body?: (Node | string)[], buttons: { id: string, label: string, kind?: 'primary' | 'danger' | 'plain' }[], wide?: boolean }} opts
@@ -57,7 +99,7 @@ export function dialog(opts) {
     const previous = /** @type {HTMLElement | null} */ (document.activeElement);
     const close = (/** @type {string | null} */ id) => {
       document.removeEventListener('keydown', onKey, true);
-      backdrop.remove();
+      unmount();
       previous?.focus?.();
       resolve(id);
     };
@@ -79,10 +121,9 @@ export function dialog(opts) {
       ),
     );
     const backdrop = h('div', { class: 'backdrop', onClick: (/** @type {MouseEvent} */ e) => e.target === backdrop && close(null) }, box);
-    document.body.append(backdrop);
+    const unmount = mountDialog(backdrop);
     document.addEventListener('keydown', onKey, true);
-    // Focus the main action without scrolling to it: a long panel (Help) opens at its top.
-  /** @type {HTMLElement | null} */ (box.querySelector('.btn-primary') || box.querySelector('button'))?.focus({ preventScroll: true });
+    /** @type {HTMLElement | null} */ (box.querySelector('.btn-primary') || box.querySelector('button'))?.focus({ preventScroll: true });
   });
 }
 
@@ -100,7 +141,7 @@ export function openPanel(opts) {
   const close = () => {
     if (!backdrop.isConnected) return;
     document.removeEventListener('keydown', onKey, true);
-    backdrop.remove();
+    unmount();
     previous?.focus?.();
     done();
   };
@@ -118,11 +159,11 @@ export function openPanel(opts) {
     body,
   );
   const backdrop = h('div', { class: 'backdrop', onClick: (/** @type {MouseEvent} */ e) => e.target === backdrop && close() }, box);
-  document.body.append(backdrop);
+  const unmount = mountDialog(backdrop);
   document.addEventListener('keydown', onKey, true);
   opts.build(body, close);
-  // Focus the main action without scrolling to it: a long panel (Help) opens at its top.
-  /** @type {HTMLElement | null} */ (box.querySelector('.btn-primary') || box.querySelector('button'))?.focus({ preventScroll: true });
+  // Keep keyboard focus on a visible control at the top of long panels.
+  box.querySelector('button')?.focus({ preventScroll: true });
   return { close, closed };
 }
 

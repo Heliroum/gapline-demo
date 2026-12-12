@@ -70,6 +70,8 @@ export const api = {
 
   /** A card's share page is a static page with the card's picture and title. @param {{ id: string }} card */
   shareUrl(card) {
-    return new URL(`c/${encodeURIComponent(card.id)}.html`, document.baseURI).href;
+    // A link copied from the single-file preview must never include a local file path.
+    const base = location.protocol === 'file:' ? 'https://heliroum.github.io/gapline-demo/' : document.baseURI;
+    return new URL(`c/${encodeURIComponent(card.id)}.html`, base).href;
   },
 };

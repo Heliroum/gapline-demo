@@ -8,10 +8,19 @@
  * A configuration can pin the version it was calibrated for (`ui.requiredVersion`);
  * the server refuses to run a data-collecting phase on a different one.
  */
-export const UI_VERSION = 'ui-3';
+export const UI_VERSION = 'ui-4';
 
 /** What changed, newest first. Part of the record, not shown to players. */
 export const UI_HISTORY = [
+  {
+    version: 'ui-4',
+    date: '2026-12-12',
+    changes: [
+      'New title scene, controls, help, round offers, postcards and summary',
+      'Shorter instructions alongside the examples, with the same boards and required moves (tutorial-v4)',
+      'Responsive score panel, keyboard hints and move feedback around the unchanged ui-3 tiles',
+    ],
+  },
   {
     version: 'ui-3',
     date: '2026-12-10',

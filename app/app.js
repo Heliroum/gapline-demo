@@ -7,11 +7,12 @@
  * is and resumes there, including in the middle of a puzzle.
  */
 import { api, ApiError } from './api.js';
-import { h, coins, coinWord, toast, dialog, openPanel, setScreen } from './ui.js';
+import { h, icon, coins, coinWord, toast, openPanel, setScreen } from './ui.js';
 import { PlayController, settlementText } from './play.js';
 import { showCards } from './cards.js';
 import { showTutorial, replayLessons } from './tutorial.js';
-import { drawBrick, drawGuideBrick, drawToken, tileLegend } from './board.js';
+import { logo, crest, wordmark, postStamp } from './art.js';
+import { tileLegend } from './board.js';
 
 /** @type {{ state: any, lastResult: any, play: PlayController | null, previewShown: string }} */
 const S = { state: null, lastResult: null, play: null, previewShown: '' };
@@ -48,41 +49,15 @@ function renderTopbar() {
   const st = S.state;
   const tag = st ? tagOf(st) : '';
   bar.replaceChildren(
-    h('div', { class: 'brand' }, logo(), h('span', { class: 'brand-name', text: 'GAPLINE' }), tag ? h('span', { class: 'phase-tag', text: tag }) : null),
+    h('div', { class: 'brand' }, logo(), h('span', { class: 'brand-name', text: 'Gapline' }), tag ? h('span', { class: 'phase-tag', text: tag }) : null),
     h(
       'div',
       { class: 'top-actions' },
-      st?.devTools ? h('button', { class: 'chip chip-dev', type: 'button', text: st.devTools.showcase ? 'DEMO' : 'DEV', 'aria-label': st.devTools.showcase ? 'Showcase controls' : 'Development tools', onClick: toggleDevTools }) : null,
+      st?.devTools ? h('button', { class: 'chip chip-dev', type: 'button', text: st.devTools.showcase ? 'DEMO' : 'DEV', 'aria-label': st.devTools.showcase ? 'Showcase controls' : 'Development tools', 'aria-expanded': 'false', 'aria-controls': 'dev-panel', onClick: toggleDevTools }, icon('sliders')) : null,
       st ? h('button', { class: 'chip', type: 'button', 'aria-label': `Your coins: ${st.balance}. Open postcards.`, onClick: () => void openCards() }, coins(st.balance)) : null,
-      h('button', { class: 'chip chip-icon', type: 'button', 'aria-label': 'Help and about', text: '?', onClick: () => void help() }),
+      h('button', { class: 'chip chip-icon', type: 'button', 'aria-label': 'Help and about', onClick: () => void help() }, icon('help')),
     ),
   );
-}
-
-/** Four small bricks as a mark. */
-function logo() {
-  const size = 11;
-  const canvas = /** @type {HTMLCanvasElement} */ (h('canvas', { class: 'logo', width: String(size * 4), height: String(size), 'aria-hidden': 'true' }));
-  const g = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
-  ['A', 'C', 'G', 'T'].forEach((t, i) => drawGuideBrick(g, i * size, 0, size, /** @type {any} */ (t)));
-  return canvas;
-}
-
-/** A row of bricks used as decoration on the landing screen. */
-function heroArt() {
-  const s = 28;
-  const rows = ['.GA.T', 'CT-AG', 'AGCTA'];
-  const canvas = /** @type {HTMLCanvasElement} */ (h('canvas', { class: 'hero-art', width: String(s * 5), height: String(s * 3), 'aria-hidden': 'true' }));
-  const g = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
-  const lit = [[0, 1], [1, 1], [1, 0], [2, 0], [2, 2], [2, 3], [0, 4], [2, 4]];
-  rows.forEach((row, r) => {
-    [...row].forEach((ch, c) => {
-      if (ch === '.') return;
-      if (ch === '-') drawToken(g, c * s, r * s, s);
-      else drawBrick(g, c * s, r * s, s, /** @type {any} */ (ch), { lit: lit.some(([lr, lc]) => lr === r && lc === c) });
-    });
-  });
-  return canvas;
 }
 
 /** What is and is not recorded, in the words used on the landing screen and in Help. */
@@ -98,7 +73,7 @@ function dataParagraphs() {
 }
 
 /** Help that can be opened at any time: the rules in short, the keys, the examples again, and what this is. */
-async function help() {
+async function help(details = false) {
   api.log('help_opened', { screen: document.getElementById('screen')?.dataset.screen || null });
   const lessons = S.state?.tutorial?.lessons?.length > 0;
   openPanel({
@@ -108,18 +83,12 @@ async function help() {
       const list = (/** @type {string[]} */ items) => h('ul', { class: 'help-list' }, ...items.map((t) => h('li', { text: t })));
       body.append(
         h('h3', { text: 'How to play' }),
-        tileLegend({ types: true }),
         list([
-          'Each column is a stack of bricks. The guide at the left of a row shows which symbols score in that row. A brick scores 1 when its symbol is in its row\'s guide.',
-          'A brick\'s symbol and colour are the same wherever it is. While it scores, the tile around the symbol is pale and has an inner frame; otherwise the tile is dark with a grey edge.',
-          'Tap a brick to slide a spacer under it. That brick and everything above it in the column move up one row.',
-          'Tap a spacer to take it back; the stack above drops one row. Each puzzle has a fixed number of spacers, and a column cannot rise past the top row.',
-          'A row in which every column has a scoring brick is a full row, marked in gold along the row. Full rows add a bonus: 15% of the bricks in full rows, added up over the board and rounded up. Wider boards have more bricks per row, so a full row is worth more there.',
-          'A move can lower the score before a later move raises it. Undo takes back your last action, including a Reset.',
-          'When the score reaches the target, press Finish to end the puzzle and collect its coins. The coins are fixed in advance and do not depend on how far above the target you score. Score and coins are separate things.',
+          'Tap a brick to slide a spacer under it. That brick and the stack above it move up one row.',
+          'Tap a spacer to take it back and lower the stack. You have limited spacers and cannot move past the top row.',
+          'Match a brick to a symbol in the guide on the left of its row to score 1 point.',
         ]),
-        h('h3', { text: 'Keyboard' }),
-        list(['Click the board or press Tab until it is selected.', 'Arrow keys move the selection. Enter or Space places a spacer under the selected brick, or takes the selected spacer back.', 'U undoes, R resets, F finishes once the target is reached.']),
+        tileLegend({ types: true }),
         lessons
           ? h('button', {
               class: 'btn btn-primary',
@@ -131,7 +100,15 @@ async function help() {
               },
             })
           : null,
-        h('h3', { text: 'About' }),
+        h('h3', { text: 'Scoring and finishing' }),
+        list([
+          'When every column scores in a row, the row turns gold. The bonus is 15% of all bricks in full rows, rounded up. Wider rows can earn more.',
+          'A move can cost points before the next one earns more. Undo takes back your last move, even a Reset.',
+          'Reach the target and press Finish to complete the puzzle. You earn the posted reward only when you finish. Extra points do not earn more coins.',
+        ]),
+        h('h3', { text: 'Keyboard' }),
+        list(['Press Tab to focus the board. Use the arrow keys to select a brick or spacer.', 'Enter or Space places a spacer or takes it back. U undoes, R resets and F finishes once you reach the target.']),
+        h('h3', { class: 'about', tabindex: '-1', text: 'About' }),
         h('p', { text: recording() ? 'Gapline is a small research prototype about how puzzle games are paced.' : 'Gapline is a small research prototype about how puzzle games are paced. This page is a design showcase of it.' }),
         h('p', {
           text: 'The puzzles come from the public Borderlands Science phase-1 data release (McGill University, MMOS and Gearbox). This is an independent project, not affiliated with or endorsed by them. Playing here does not contribute to any scientific analysis of those puzzles.',
@@ -139,6 +116,13 @@ async function help() {
         ...dataParagraphs().map((/** @type {string} */ t) => h('p', { text: t })),
         h('p', { text: 'Coins have no cash value. They can be traded for postcards, which are pictures and do not affect the puzzles.' }),
       );
+      if (details) requestAnimationFrame(() => {
+        const about = body.querySelector('.about');
+        if (about instanceof HTMLElement && about.isConnected) {
+          about.focus({ preventScroll: true });
+          about.scrollIntoView({ block: 'start' });
+        }
+      });
     },
   });
 }
@@ -189,28 +173,46 @@ function showLanding() {
     if (consent) setState((await api.call('POST', '/api/consent', { version: consent.version })).state);
     await runTutorial();
   };
-  setScreen(
-    'landing',
-    h(
-      'section',
-      { class: 'panel panel-narrow landing' },
-      heroArt(),
-      h('h1', { class: 'title', text: 'Gapline' }),
-      h('p', { class: 'lede', text: 'Slide spacers under bricks to line them up with the guides. Reach the target score, press Finish, and collect coins.' }),
-      h(
-        'ul',
-        { class: 'points' },
-        h('li', { text: 'Three short examples and a practice puzzle, then short puzzles.' }),
-        h('li', { text: 'Every puzzle shows its coin reward before you start.' }),
-        st.coinsHelp ? h('li', { text: st.coinsHelp }) : null,
-        h('li', { text: 'Stop whenever you like. Your place and coins are kept.' }),
+  const startButton = h('button', {
+    class: 'btn btn-primary btn-big start', type: 'button',
+    onClick: () => {
+      startButton.setAttribute('disabled', '');
+      void guard(start);
+    },
+  }, icon('play'), consent ? 'I agree, start' : 'Start');
+  const info = (/** @type {Node} */ art, /** @type {string} */ title, /** @type {string} */ description) =>
+    h('li', null, art, h('div', null, h('strong', { text: title }), h('p', { text: description })));
+  // Leave price and redemption timing entirely to the configured offer.
+  const terms = st.coinsHelp?.replace('Coins can be traded for postcards: pictures to keep.', '').trim();
+  const intro = h('ul', { class: 'points' },
+    info(logo(), 'Learn the moves', 'Three short examples and a practice puzzle get you started.'),
+    info(h('span', { class: 'coin', 'aria-hidden': 'true' }), 'Earn coins', 'See the reward up front. Reach the target and press Finish to earn it.'),
+    st.coinsHelp ? info(postStamp(), 'Trade coins for postcards', terms || 'Choose a picture to keep, save or share.') : null,
+  );
+  const privacy = h('p', { class: 'fineprint privacy' },
+    recording() ? 'No account needed. Anonymous gameplay data is recorded for research. ' : 'Nothing is recorded or sent anywhere. ',
+    h('button', { class: 'linklike', type: 'button', text: 'Details', onClick: () => void help(true) }));
+  setScreen('landing',
+    h('section', { class: 'landing' + (consent ? ' has-consent' : '') },
+      h('div', { class: 'title-scene' },
+        h('div', { class: 'title-center' },
+          crest(),
+          h('h1', { class: 'title' }, h('span', { class: 'sr-only', text: 'Gapline' }), wordmark()),
+          h('p', { class: 'lede', text: 'Slide spacers under bricks to match the row guides.' }),
+          consent ? null : h('div', { class: 'title-actions' },
+            startButton,
+            h('button', { class: 'btn btn-big', type: 'button', onClick: () => void help() }, icon('book'), 'How to play')),
+        ),
       ),
-      consent ? h('div', { class: 'consent' }, h('strong', { text: consent.title || 'Before you start' }), ...dataParagraphs().map((/** @type {string} */ t) => h('p', { text: t }))) : null,
-      h('button', { class: 'btn btn-primary btn-big', type: 'button', text: consent ? 'I agree, start' : 'Start', onClick: () => void guard(start) }),
-      st.notice ? h('p', { class: 'fineprint', text: st.notice }) : null,
-      consent
-        ? null
-        : h('p', { class: 'fineprint' }, recording() ? 'No account needed. Anonymous gameplay data is recorded for research. ' : 'Design showcase. Nothing is recorded or sent anywhere. ', h('button', { class: 'linklike', type: 'button', text: 'Details', onClick: () => void help() })),
+      intro,
+      consent ? h('div', { class: 'consent panel' },
+        h('h2', { text: consent.title || 'Before you start' }),
+        ...dataParagraphs().map((/** @type {string} */ t) => h('p', { text: t })),
+        startButton) : null,
+      h('footer', { class: 'landing-footer' },
+        h('p', { class: 'fineprint', text: 'Stop anytime. Your place and coins are saved.' }),
+        !consent ? privacy : null,
+        st.notice ? h('p', { class: 'fineprint notice', text: st.notice }) : null),
     ),
   );
 }
@@ -378,6 +380,7 @@ async function showHub(kind = 'round') {
         }),
     })
   );
+  start.prepend(icon('play'));
   const survey = st.survey?.due ? surveyCard(st.survey.due, () => void guard(() => showHub(kind))) : null;
   setScreen(
     'hub',
@@ -389,7 +392,7 @@ async function showHub(kind = 'round') {
       h(
         'div',
         { class: 'offer' },
-        h('span', { class: 'eyebrow', text: practice ? `Practice puzzle ${offer.round}` : `Round ${offer.round} of ${offer.totalRounds}` }),
+        h('h1', { class: 'eyebrow', text: practice ? `Practice puzzle ${offer.round}` : `Round ${offer.round} of ${offer.totalRounds}` }),
         h('div', { class: 'offer-reward' }, h('span', { class: 'offer-label', text: practice ? 'Unpaid practice: no coins' : 'Reward for finishing this puzzle' }), practice ? null : coins(offer.reward, 'coins-big')),
         offer.band ? h('p', { class: 'offer-band' }, 'Difficulty band: ', h('strong', { text: offer.band })) : null,
         h('p', { class: 'fineprint', text: settlementText(offer.reward) }),
@@ -400,8 +403,8 @@ async function showHub(kind = 'round') {
       h(
         'div',
         { class: 'hub-actions' },
-        h('button', { class: 'btn btn-plain', type: 'button', text: 'Postcards', onClick: () => void openCards() }),
-        h('button', { class: 'btn btn-plain', type: 'button', text: 'Leave for now', onClick: () => void guard(leave) }),
+        h('button', { class: 'btn btn-plain', type: 'button', onClick: () => void openCards() }, icon('picture'), 'Postcards'),
+        h('button', { class: 'btn btn-plain', type: 'button', onClick: () => void guard(leave) }, icon('leave'), 'Leave for now'),
       ),
     ),
   );
@@ -466,7 +469,7 @@ function showSummary(finished) {
       if (st.sessionEnded) setState((await api.newSession()).state);
       await then();
     });
-  /** @type {(HTMLElement | null)[]} */ const nextActions = [h('button', { class: 'btn btn-plain', type: 'button', text: 'Postcards', onClick: () => void openCards() })];
+  /** @type {(HTMLElement | null)[]} */ const nextActions = [h('button', { class: 'btn btn-plain', type: 'button', onClick: () => void openCards() }, icon('picture'), 'Postcards')];
   if (!done) nextActions.push(h('button', { class: 'btn btn-primary', type: 'button', text: 'Keep playing', onClick: continueSession(() => showHub('round')) }));
   else if (st.afterSchedule?.replay) {
     // Showcase only: play the same example sequence again. Coins and postcards stay.
@@ -522,6 +525,10 @@ async function openCards() {
     toast('Postcards open once the puzzles start.');
     return;
   }
+  if (S.play?.mode === 'lesson') {
+    toast('Postcards are available between puzzles.');
+    return;
+  }
   if (S.play) {
     // Mid-puzzle: keep the board; the catalog is offered between puzzles.
     toast('Finish or leave this puzzle to visit the postcards.');
@@ -569,7 +576,7 @@ function mountDevTools() {
     });
   const panel = h(
     'div',
-    { class: 'dev-panel', hidden: true },
+    { class: 'dev-panel', id: 'dev-panel', hidden: true },
     h('strong', { text: showcase ? 'Showcase controls' : 'Development tools' }),
     h('p', { class: 'fineprint', text: showcase ? `Current sequence: ${dev.armId}. These controls exist only in this showcase.` : `Arm: ${dev.armId || 'not assigned yet'}${dev.bundleId ? `, bundle ${dev.bundleId}` : ''} (${dev.assignedBy || 'pending'}). Not shown to participants.` }),
     h('label', { class: 'dev-row' }, showcase ? 'Switch sequence and restart' : 'Switch arm and restart', select),
@@ -622,8 +629,20 @@ function mountDevTools() {
 /** Opened from the DEV chip in the top bar, which exists only when the server enables dev tools. */
 function toggleDevTools() {
   const panel = /** @type {HTMLElement | null} */ (document.querySelector('#dev .dev-panel'));
-  if (panel) panel.hidden = !panel.hidden;
+  if (!panel) return;
+  panel.hidden = !panel.hidden;
+  document.querySelector('.chip-dev')?.setAttribute('aria-expanded', String(!panel.hidden));
 }
+
+document.addEventListener('pointerdown', (e) => {
+  if (e.target instanceof Element && !e.target.closest('.dev-panel, .chip-dev') && document.querySelector('.dev-panel:not([hidden])')) toggleDevTools();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && document.querySelector('.dev-panel:not([hidden])')) {
+    toggleDevTools();
+    /** @type {HTMLElement | null} */ (document.querySelector('.chip-dev'))?.focus();
+  }
+});
 
 // ------------------------------------------------------------------ boot
 
@@ -647,7 +666,7 @@ async function boot() {
 
 window.addEventListener('pagehide', () => api.flushOnHide());
 document.addEventListener('visibilitychange', () => {
-  if (!S.play) api.log('visibility_change', { visible: document.visibilityState === 'visible', where: document.getElementById('screen')?.dataset.screen || null });
+  if (!S.play || S.play.mode === 'lesson') api.log('visibility_change', { visible: document.visibilityState === 'visible', where: document.getElementById('screen')?.dataset.screen || null });
   if (document.visibilityState === 'hidden') api.flushOnHide();
 });
 window.addEventListener('error', (e) => api.log('client_error', { message: String(e.message).slice(0, 300) }));

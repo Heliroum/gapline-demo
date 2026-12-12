@@ -419,6 +419,7 @@ export class BoardView {
     /** @type {{ col: number, t0: number } | null} */ this.shakeAnim = null;
     this.locked = false;
     this.raf = 0;
+    this.destroyed = false;
     this.pulseT0 = performance.now();
     /** @type {Set<number>} */ this.fullRows = new Set();
 
@@ -548,8 +549,14 @@ export class BoardView {
     this.requestDraw();
   }
 
+  // Retire the pulsing tutorial cue when the player leaves an example.
+  destroy() {
+    this.destroyed = true;
+    window.cancelAnimationFrame(this.raf);
+  }
+
   requestDraw() {
-    if (this.raf) return;
+    if (this.destroyed || this.raf) return;
     this.raf = requestAnimationFrame(() => {
       this.raf = 0;
       this.draw();

@@ -13,7 +13,7 @@
  */
 import { api, ApiError } from './api.js';
 import { BoardView, BRICKS } from './board.js';
-import { h, coins, coinWord, toast, dialog, prefersReducedMotion } from './ui.js';
+import { h, icon, coins, coinWord, toast, dialog, prefersReducedMotion } from './ui.js';
 import { checkMove, applyMoveUnchecked, describeBoard, resetMoves, scoreBoard } from '../engine/engine.js';
 import { undoStackFromLog, inverseMoves, SRC_PLAYER, SRC_UNDO, SRC_RESET } from '../shared/history.js';
 
@@ -143,6 +143,11 @@ export class PlayController {
       reducedMotion: prefersReducedMotion(),
       // The board may use whatever height the rest of the page leaves in the window.
       maxHeight: () => {
+        // On a split screen the score and actions sit next to the board.
+        // Measuring the entire app there would count the taller column twice.
+        if (!lesson && getComputedStyle(o.mount).getPropertyValue('--split').trim() === '1') {
+          return window.innerHeight - o.mount.getBoundingClientRect().top - window.scrollY - 82;
+        }
         const app = document.getElementById('app');
         const others = app && this.view ? app.offsetHeight - this.view.root.offsetHeight : 380;
         return window.innerHeight - others - 6;
@@ -181,12 +186,21 @@ export class PlayController {
       if (o.onHelp) actions.append(btn('btn-plain', 'Help', () => o.onHelp?.(), '?'));
       if (this.mode !== 'practice' && o.skipAllowed) actions.append(btn('btn-plain', 'Skip', () => void this.skip()));
       if (o.leaveAllowed !== false && this.mode !== 'practice') actions.append(btn('btn-plain', 'Leave', () => void this.leave()));
+      const icons = /** @type {const} */ ({ Undo: 'undo', Reset: 'reset', Help: 'help', Skip: 'skip', Leave: 'leave' });
+      for (const button of actions.children) {
+        button.prepend(icon(icons[/** @type {keyof typeof icons} */ (button.textContent)]));
+      }
       actions.append(this.el.finish);
     }
-    const keys = h('p', { class: 'keys-help', text: lesson ? 'Keyboard: arrow keys select a cell, Enter or Space uses it.' : 'Keyboard: arrow keys select a cell · Enter or Space place a spacer or take one back · U undo · R reset · F finish' });
+    const key = (/** @type {string} */ text) => h('kbd', { text });
+    const keys = h('div', { class: 'keys-help' },
+      h('span', null, key('← ↑ ↓ →'), ' arrow keys select a cell'),
+      h('span', null, key('Enter'), ' or ', key('Space'), ' place or remove'),
+      ...(lesson ? [] : [h('span', null, key('U'), ' undo'), h('span', null, key('R'), ' reset'), h('span', null, key('F'), ' finish')]));
 
     o.mount.replaceChildren(head, boardMount, this.el.status, keys, actions);
     this.view.setPuzzle(p, this.board);
+    if (!lesson) this.view.canvas.focus({ preventScroll: true });
     this.refresh(true);
     this.setStatus(this.idleStatus());
 
@@ -213,7 +227,7 @@ export class PlayController {
       }, 20000);
     }
     // Sizes depend on fonts and layout that settle a frame later.
-    requestAnimationFrame(() => this.view.layout());
+    requestAnimationFrame(() => { if (!this.closed) this.view.layout(); });
   }
 
   ids() {
@@ -252,6 +266,7 @@ export class PlayController {
   setStatus(text, tone = 'info') {
     window.clearTimeout(this.statusTimer);
     this.el.status.textContent = text;
+    this.el.status.classList.toggle('status-good', this.complete && tone !== 'warn');
     this.el.status.classList.toggle('status-warn', tone === 'warn');
   }
 
@@ -311,8 +326,10 @@ export class PlayController {
   /** One sentence on what a move did to the score. @param {any} move @param {any} before @param {any} after */
   moveStatus(move, before, after) {
     const d = after.score - before.score;
-    const what = move.op === '+' ? 'Spacer placed: the stack above it moved up one row.' : 'Spacer taken back: the stack above it dropped one row.';
+    const what = move.op === '+' ? 'Spacer placed. Stack up one row.' : 'Spacer removed. Stack down one row.';
     const change = d === 0 ? 'Score unchanged.' : `Score ${d > 0 ? 'up' : 'down'} ${Math.abs(d)} (${before.score} to ${after.score}).`;
+    // Leave room for the explicit Finish instruction on narrow screens.
+    if (this.mode !== 'lesson' && before.score < this.puzzle.target && after.score >= this.puzzle.target) return change;
     return `${what} ${change}`;
   }
 
@@ -369,8 +386,8 @@ export class PlayController {
     const rows = d.detail.fullRows.length;
     this.el.breakdown.textContent =
       rows > 0
-        ? `${d.detail.matches} matching bricks + ${d.detail.bonus} bonus for ${rows} full row${rows > 1 ? 's' : ''} (15% of their ${d.detail.bonusBricks} bricks, rounded up)`
-        : `${d.detail.matches} matching bricks. No full row yet: a row where every column scores earns a bonus.`;
+        ? `${d.detail.matches} matching bricks + ${d.detail.bonus} bonus for ${rows} full row${rows > 1 ? 's' : ''}`
+        : `${d.detail.matches} matching bricks. Fill a row for a bonus.`;
     if (this.mode !== 'lesson') {
       const need = p.target - score;
       this.el.need.textContent = need > 0 ? `${need} more point${need === 1 ? '' : 's'} needed` : 'Target reached';
@@ -539,6 +556,7 @@ export class PlayController {
 
   destroy() {
     this.closed = true;
+    this.view.destroy();
     window.clearTimeout(this.flushTimer);
     window.clearTimeout(this.statusTimer);
     window.clearInterval(this.heartbeat);
