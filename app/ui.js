@@ -27,6 +27,10 @@ export function h(tag, props, ...kids) {
 
 /** Small line icons. Buttons always have visible text or an accessible name. */
 const paths = {
+  speaker: 'M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14',
+  muted: 'M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6',
+  music: 'M9 18V6l11-3v12M9 9l11-3M9 18a3 2.5 0 1 1-6 0 3 2.5 0 1 1 6 0m11-3a3 2.5 0 1 1-6 0 3 2.5 0 1 1 6 0',
+  effects: 'M3 11v2m4-7v12m5-15v18m5-13v8m4-6v4',
   book: 'M12 6c-3-2-6-2-10-1v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1v14',
   sliders: 'M3 7h3m5 0h10M3 17h10m5 0h3M6 7a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0m7 10a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0',
   help: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 5 2.3c-1.2 1-2 1.2-2 2.7m0 3h.01',

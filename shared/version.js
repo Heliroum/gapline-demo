@@ -8,10 +8,18 @@
  * A configuration can pin the version it was calibrated for (`ui.requiredVersion`);
  * the server refuses to run a data-collecting phase on a different one.
  */
-export const UI_VERSION = 'ui-5';
+export const UI_VERSION = 'ui-6';
 
 /** What changed, newest first. Part of the record, not shown to players. */
 export const UI_HISTORY = [
+  {
+    version: 'ui-6',
+    date: '2026-12-13',
+    changes: [
+      'Original music and short sound effects, separate local volume controls and mute',
+      'Only a focused keyboard selection draws white corners. Clicks and taps clear the selection.',
+    ],
+  },
   {
     version: 'ui-5',
     date: '2026-12-13',

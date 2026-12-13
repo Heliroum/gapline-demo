@@ -14,6 +14,7 @@ import { showTutorial, replayLessons } from './tutorial.js';
 import { logo, crest, wordmark, postStamp } from './art.js';
 import { tileLegend } from './board.js';
 import { scoreExamples, moveExample } from './scoring.js';
+import { audioAvailable, installAudio, isMuted, mix, setMix, sound } from './audio.js';
 
 /** @type {{ state: any, lastResult: any, play: PlayController | null, previewShown: string }} */
 const S = { state: null, lastResult: null, play: null, previewShown: '' };
@@ -45,6 +46,54 @@ function rememberedView() {
 
 // ------------------------------------------------------------------ chrome
 
+function soundButton() {
+  const button = h('button', { class: 'chip chip-icon sound-button', type: 'button',
+    'aria-label': 'Sound settings', 'aria-haspopup': 'dialog', onClick: show });
+  function reflect() {
+    button.replaceChildren(icon(isMuted() || !audioAvailable() ? 'muted' : 'speaker'));
+    button.title = isMuted() ? 'Sound settings (muted)' : 'Sound settings';
+  }
+  function show() {
+    openPanel({ title: 'Sound', build(body) {
+      if (!audioAvailable()) {
+        body.append(h('p', { text: 'Audio is unavailable in this browser.' }));
+        return;
+      }
+      const controls = h('div', { class: 'sound-controls' });
+      const mute = h('button', { type: 'button', class: 'btn sound-mute', onClick: () => {
+        setMix({ muted: !isMuted() });
+        refresh();
+      } });
+      const sliders = (/** @type {const} */ (['music', 'effects'])).map(key => {
+        const name = key === 'music' ? 'Music' : 'Sound effects';
+        const value = h('span', { class: 'sound-value', 'aria-hidden': 'true' });
+        const slider = /** @type {HTMLInputElement} */ (h('input', {
+          type: 'range', min: '0', max: '100', 'aria-label': name,
+          onInput: () => { setMix({ [key]: Number(slider.value) }); refresh(); },
+          onChange: () => { if (key === 'effects') sound('lift'); },
+        }));
+        controls.append(h('label', { class: 'sound-channel' }, icon(key), name, value, slider));
+        return { slider, key, value };
+      });
+      function refresh() {
+        for (const { slider, key, value } of sliders) {
+          slider.value = String(mix[key]);
+          slider.disabled = mix.muted;
+          value.textContent = `${mix[key]}%`;
+          slider.setAttribute('aria-valuetext', value.textContent);
+        }
+        mute.replaceChildren(icon(isMuted() ? 'speaker' : 'muted'), isMuted() ? 'Turn sound on' : 'Mute all');
+        reflect();
+      }
+      controls.append(mute);
+      body.append(controls);
+      refresh();
+    } });
+  }
+  reflect();
+  return button;
+}
+
 function renderTopbar() {
   const bar = /** @type {HTMLElement} */ (document.getElementById('topbar'));
   const st = S.state;
@@ -56,6 +105,7 @@ function renderTopbar() {
       { class: 'top-actions' },
       st?.devTools ? h('button', { class: 'chip chip-dev', type: 'button', text: st.devTools.showcase ? 'DEMO' : 'DEV', 'aria-label': st.devTools.showcase ? 'Showcase controls' : 'Development tools', 'aria-expanded': 'false', 'aria-controls': 'dev-panel', onClick: toggleDevTools }, icon('sliders')) : null,
       st ? h('button', { class: 'chip', type: 'button', 'aria-label': `Your coins: ${st.balance}. Open postcards.`, onClick: () => void openCards() }, coins(st.balance)) : null,
+      soundButton(),
       h('button', { class: 'chip chip-icon', type: 'button', 'aria-label': 'Help and about', onClick: () => void help() }, icon('help')),
     ),
   );
@@ -169,6 +219,7 @@ function showLanding() {
   const consent = st.consent?.required && !st.consent.given ? st.consent : null;
   api.log('screen_shown', { screen: 'landing', consentVersion: consent?.version || null });
   const start = async () => {
+    sound('start');
     if (consent) setState((await api.call('POST', '/api/consent', { version: consent.version })).state);
     await runTutorial();
   };
@@ -373,6 +424,7 @@ async function showHub(kind = 'round') {
       onClick: () =>
         void guard(async () => {
           start.disabled = true;
+          sound('start');
           const started = await api.call('POST', '/api/attempt/start', { offerId: offer.offerId });
           S.lastResult = null;
           showPlay(offer, started.attempt);
@@ -655,6 +707,7 @@ async function route() {
 }
 
 async function boot() {
+  installAudio();
   renderTopbar();
   const res = await api.init();
   S.state = res.state;

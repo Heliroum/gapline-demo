@@ -12,6 +12,7 @@
 import { api, ApiError } from './api.js';
 import { h, coins, coinWord, toast, openPanel, setScreen } from './ui.js';
 import { renderCard } from '../shared/cardart.js';
+import { sound } from './audio.js';
 
 /** Draw a card onto a new canvas. @param {any} card @param {number} scale */
 export function cardCanvas(card, scale) {
@@ -164,6 +165,7 @@ export async function showCards(opts) {
       data.balance = res.balance;
       opts.onBalance(res.balance);
       if (res.ok) {
+        if (!res.already) sound('postcard');
         card.owned = true;
         card.shareId = res.shareId;
         render();

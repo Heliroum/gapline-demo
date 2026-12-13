@@ -316,9 +316,8 @@ function el(tag, cls) {
 /**
  * A key to the tiles, drawn with the board's own renderer so it cannot drift
  * from what the board shows. One symbol is shown as a guide, as a brick that
- * does not score and as the same brick scoring, next to a spacer and a
- * selected cell.
- * @param {{ type?: keyof typeof BRICKS, size?: number, types?: boolean }} [o] types: also name the four symbols
+ * does not score and as the same brick scoring, next to a spacer.
+ * @param {{ type?: keyof typeof BRICKS, size?: number, types?: boolean }} [o] types: also name the four symbols and show keyboard focus
  * @returns {HTMLElement}
  */
 export function tileLegend(o = {}) {
@@ -355,7 +354,9 @@ export function tileLegend(o = {}) {
     item('No match', art((g, at) => drawBrick(g, at, at, size, type, { lit: false }))),
     item('Match', art((g, at) => drawBrick(g, at, at, size, type, { lit: true }))),
     item('Spacer', art((g, at) => drawToken(g, at, at, size))),
-    item('Selected', art((g, at) => {
+  );
+  if (o.types) items.append(
+    item('Keyboard focus', art((g, at) => {
       drawBrick(g, at, at, size, type, { lit: false });
       drawBrackets(g, at, at, size);
     })),
@@ -379,7 +380,7 @@ export function tileLegend(o = {}) {
 export class BoardView {
   /**
    * @param {HTMLElement} mount
-   * @param {{ onAct: (cell: CellInfo) => void, onSelect?: (cell: CellInfo | null, via: 'pointer' | 'keyboard') => void,
+   * @param {{ onAct: (cell: CellInfo) => void, onSelect?: (cell: CellInfo | null) => void,
    *           onKey?: (e: KeyboardEvent) => boolean, reducedMotion?: boolean, maxHeight?: () => number }} opts
    */
   constructor(mount, opts) {
@@ -432,7 +433,10 @@ export class BoardView {
     this.canvas.addEventListener('click', (e) => this.onClick(e));
     this.canvas.addEventListener('keydown', (e) => this.onKey(e));
     this.canvas.addEventListener('focus', () => this.requestDraw());
-    this.canvas.addEventListener('blur', () => this.requestDraw());
+    this.canvas.addEventListener('blur', () => {
+      this.hover = null;
+      this.requestDraw();
+    });
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     this.scroll.addEventListener('scroll', () => this.drawMini(), { passive: true });
     const panTo = (/** @type {PointerEvent} */ e) => {
@@ -636,7 +640,8 @@ export class BoardView {
     }
 
     // The stack that would move if the pointed-at or selected cell were used.
-    const focusCell = this.hover || this.cursor;
+    const selection = document.activeElement === this.canvas ? this.cursor : null;
+    const focusCell = this.hover || selection;
     const focusInfo = focusCell ? this.describe(focusCell.col, focusCell.row) : null;
     if (focusInfo && focusInfo.kind !== 'empty' && !this.locked) {
       const height = (this.board[focusInfo.col] || '').length;
@@ -697,16 +702,9 @@ export class BoardView {
       g.fillRect(ox + n * s, y + 2, 3, s - 4);
     }
 
-    // Selection: white corner brackets, the same on every kind of tile. The cell under the
-    // mouse gets short, fainter ones.
-    const hovered = this.hover && !this.locked ? this.hover : null;
-    const sameCell = hovered && this.cursor && hovered.col === this.cursor.col && hovered.row === this.cursor.row;
-    if (hovered && !sameCell) {
-      const { x, y } = this.cellXY(hovered.col, hovered.row);
-      drawBrackets(g, x, y, s, { color: 'rgba(255,255,255,0.6)', reach: 0.18 });
-    }
-    if (this.cursor) {
-      const { x, y } = this.cellXY(this.cursor.col, this.cursor.row);
+    // Only keyboard navigation needs a cursor. Hover previews the stack without brackets.
+    if (selection) {
+      const { x, y } = this.cellXY(selection.col, selection.row);
       drawBrackets(g, x, y, s);
     }
     // Tutorial cue: an arrow beside the cell. The tile it points at is drawn as usual.
@@ -841,23 +839,23 @@ export class BoardView {
   /** @param {MouseEvent} e */
   onClick(e) {
     const cell = this.cellAt(e.clientX, e.clientY);
-    if (!cell || cell.kind === 'empty') return;
-    this.cursor = { col: cell.col, row: cell.row };
-    this.opts.onSelect?.(cell, 'pointer');
+    this.cursor = null;
+    this.hover = null;
     this.requestDraw();
-    if (!this.locked) this.opts.onAct(cell);
+    if (!this.locked && cell && cell.kind !== 'empty') this.opts.onAct(cell);
   }
 
-  /** Move the selection (used by keys and by the controller after a move). @param {number} col @param {number} row @param {'pointer' | 'keyboard'} via */
-  select(col, row, via) {
+  /** Move the keyboard cursor. @param {number} col @param {number} row */
+  select(col, row) {
     const p = this.puzzle;
     if (!p) return;
     const c = Math.max(0, Math.min(p.columns.length - 1, col));
     const height = (this.board[c] || '').length;
     const r = Math.max(0, Math.min(Math.max(0, height - 1), row));
+    this.hover = null;
     this.cursor = { col: c, row: r };
     this.ensureVisible(c);
-    this.opts.onSelect?.(this.describe(c, r), via);
+    this.opts.onSelect?.(this.describe(c, r));
     this.requestDraw();
   }
 
@@ -871,14 +869,14 @@ export class BoardView {
     if (step) {
       e.preventDefault();
       // The first arrow press only reveals the selection where it already is.
-      if (!this.cursor) this.select(0, 0, 'keyboard');
-      else this.select(cur.col + step[0], cur.row + step[1], 'keyboard');
+      if (!this.cursor) this.select(0, 0);
+      else this.select(cur.col + step[0], cur.row + step[1]);
       return;
     }
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       if (this.locked) return;
-      if (!this.cursor) return this.select(0, 0, 'keyboard');
+      if (!this.cursor) return this.select(0, 0);
       const info = this.describe(cur.col, cur.row);
       if (info && info.kind !== 'empty') this.opts.onAct(info);
       return;

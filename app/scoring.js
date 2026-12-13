@@ -3,6 +3,7 @@
 import { applyMove, GAP, scoreBoard, ROW_BONUS_NUM, ROW_BONUS_DEN } from '../engine/engine.js';
 import { BRICKS, backingScale, drawBrick, drawGuideBrick, drawPointer, drawToken } from './board.js';
 import { h } from './ui.js';
+import { sound } from './audio.js';
 
 // Each example is a separate board. A second guide symbol accepts either shape.
 export const ROW_EXAMPLES = [
@@ -94,7 +95,7 @@ export function moveExample() {
   const result = h('span', { class: 'demo-result', role: 'status', 'aria-atomic': 'true' });
   let lifted = false;
   const action = h('button', { class: 'demo-action btn btn-primary', type: 'button',
-    onClick: () => { lifted = !lifted; update(); } });
+    onClick: () => { lifted = !lifted; update(); sound(lifted ? 'row' : 'lower'); } });
   const update = () => {
     const { board, detail } = demoPosition(lifted);
     const description = lifted

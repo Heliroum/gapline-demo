@@ -13,6 +13,7 @@
  */
 import { api, ApiError } from './api.js';
 import { BoardView, BRICKS } from './board.js';
+import { sound } from './audio.js';
 import { h, icon, coins, coinWord, toast, dialog, prefersReducedMotion } from './ui.js';
 import { checkMove, applyMoveUnchecked, describeBoard, resetMoves, scoreBoard } from '../engine/engine.js';
 import { undoStackFromLog, inverseMoves, SRC_PLAYER, SRC_UNDO, SRC_RESET } from '../shared/history.js';
@@ -285,6 +286,7 @@ export class PlayController {
         not_a_gap: 'There is no spacer there.',
       }[reason] || 'That move is not allowed.';
     this.view.shake(col);
+    sound('blocked');
     this.setStatus(why, 'warn');
     api.log('illegal_move_attempt', { reason, col }, this.ids());
   }
@@ -307,6 +309,7 @@ export class PlayController {
     const allowed = this.o.allowMove ? this.o.allowMove(move) : true;
     if (allowed !== true) {
       this.view.shake(cell.col);
+      sound('blocked');
       this.setStatus(typeof allowed === 'string' ? allowed : 'Tap the brick under the arrow.', 'warn');
       return;
     }
@@ -316,8 +319,11 @@ export class PlayController {
     this.applyLogged([move], SRC_PLAYER, true);
     this.undoStack.push([move]);
     const after = this.refresh(false, before.detail.score);
-    // Keep the selection on the thing that was used: the brick that rose, or the brick that dropped into place.
-    this.view.select(move.col, move.op === '+' ? move.pos + 1 : move.pos, 'pointer');
+    if (this.mode !== 'lesson' && !before.complete && after.complete) sound('target');
+    else if (after.detail.fullRows.length > before.detail.fullRows.length) sound('row');
+    else sound(move.op === '+' ? 'lift' : 'lower');
+    // Only keyboard actions have a cursor. Follow the brick that rose or dropped.
+    if (this.view.cursor) this.view.select(move.col, move.op === '+' ? move.pos + 1 : move.pos);
     // Guided examples already announce the change in the coach.
     if (this.mode === 'lesson') this.setStatus('');
     else this.moveFeedback(this.moveStatus(move, before.detail, after.detail));
@@ -343,6 +349,7 @@ export class PlayController {
     if (!last) return this.setStatus('Nothing to undo.');
     const before = describeBoard(this.puzzle, this.board).detail.score;
     this.applyLogged(inverseMoves(last), SRC_UNDO, true);
+    sound('undo');
     const after = this.refresh(false, before);
     this.moveFeedback(`Move undone.${this.crossingNote(before, after.detail.score)}`);
   }
@@ -353,6 +360,7 @@ export class PlayController {
     if (!clear.length) return this.setStatus('The board is already at its starting position.');
     const before = describeBoard(this.puzzle, this.board).detail.score;
     this.applyLogged(clear, SRC_RESET, false);
+    sound('reset');
     this.undoStack.push(clear);
     const after = this.refresh(false, before);
     api.log('board_reset', { spacersCleared: clear.length, scoreBefore: before, scoreAfter: after.detail.score }, this.ids());
@@ -490,6 +498,7 @@ export class PlayController {
       const res = await this.transport.submit({ attemptId: this.attemptId, fromIndex: this.sent, moves: this.moves.slice(this.sent), ...timing });
       this.delivered(timing);
       if (res.complete) {
+        sound(res.reward > 0 ? 'finish' : 'row');
         this.destroy();
         this.o.onComplete?.(res);
         return;
