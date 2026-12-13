@@ -13,6 +13,7 @@ import { showCards } from './cards.js';
 import { showTutorial, replayLessons } from './tutorial.js';
 import { logo, crest, wordmark, postStamp } from './art.js';
 import { tileLegend } from './board.js';
+import { scoreExamples, moveExample } from './scoring.js';
 
 /** @type {{ state: any, lastResult: any, play: PlayController | null, previewShown: string }} */
 const S = { state: null, lastResult: null, play: null, previewShown: '' };
@@ -63,7 +64,7 @@ function renderTopbar() {
 /** What is and is not recorded, in the words used on the landing screen and in Help. */
 function dataParagraphs() {
   if (!recording()) {
-    return ['This page is a design showcase. It runs entirely in your browser: nothing you do is recorded or sent anywhere, and no server checks the scores. Your place and coins are kept only in this browser. The DEMO button switches between the example puzzle sequences.'];
+    return ['Your progress and coins stay in this browser. No server checks your score or records your moves. Use DEMO to switch puzzle sequences.'];
   }
   return (
     S.state?.consent?.text || [
@@ -80,49 +81,47 @@ async function help(details = false) {
     title: 'Help',
     wide: true,
     build: (body, close) => {
-      const list = (/** @type {string[]} */ items) => h('ul', { class: 'help-list' }, ...items.map((t) => h('li', { text: t })));
-      body.append(
-        h('h3', { text: 'How to play' }),
-        list([
-          'Tap a brick to slide a spacer under it. That brick and the stack above it move up one row.',
-          'Tap a spacer to take it back and lower the stack. You have limited spacers and cannot move past the top row.',
-          'Match a brick to a symbol in the guide on the left of its row to score 1 point.',
-        ]),
-        tileLegend({ types: true }),
-        lessons
-          ? h('button', {
-              class: 'btn btn-primary',
-              type: 'button',
-              text: 'Replay the examples',
-              onClick: () => {
-                close();
-                replayLessons(S.state.tutorial);
-              },
-            })
-          : null,
-        h('h3', { text: 'Scoring and finishing' }),
-        list([
-          'When every column scores in a row, the row turns gold. The bonus is 15% of all bricks in full rows, rounded up. Wider rows can earn more.',
-          'A move can cost points before the next one earns more. Undo takes back your last move, even a Reset.',
-          'Reach the target and press Finish to complete the puzzle. You earn the posted reward only when you finish. Extra points do not earn more coins.',
-        ]),
-        h('h3', { text: 'Keyboard' }),
-        list(['Press Tab to focus the board. Use the arrow keys to select a brick or spacer.', 'Enter or Space places a spacer or takes it back. U undoes, R resets and F finishes once you reach the target.']),
-        h('h3', { class: 'about', tabindex: '-1', text: 'About' }),
-        h('p', { text: recording() ? 'Gapline is a small research prototype about how puzzle games are paced.' : 'Gapline is a small research prototype about how puzzle games are paced. This page is a design showcase of it.' }),
+      const fold = (/** @type {string} */ label, /** @type {Node[]} */ ...content) =>
+        h('details', { class: 'help-fold' }, h('summary', { text: label }), ...content);
+      const about = fold('About and privacy',
+        h('p', { text: 'Gapline is a research prototype about puzzle pacing.' }),
         h('p', {
-          text: 'The puzzles come from the public Borderlands Science phase-1 data release (McGill University, MMOS and Gearbox). This is an independent project, not affiliated with or endorsed by them. Playing here does not contribute to any scientific analysis of those puzzles.',
+          text: 'The puzzles come from the public Borderlands Science phase-1 data release (McGill University, MMOS and Gearbox). This independent project has no affiliation with or endorsement from them. Playing here does not contribute to scientific analysis of the puzzles.',
         }),
         ...dataParagraphs().map((/** @type {string} */ t) => h('p', { text: t })),
-        h('p', { text: 'Coins have no cash value. They can be traded for postcards, which are pictures and do not affect the puzzles.' }),
-      );
-      if (details) requestAnimationFrame(() => {
-        const about = body.querySelector('.about');
-        if (about instanceof HTMLElement && about.isConnected) {
-          about.focus({ preventScroll: true });
-          about.scrollIntoView({ block: 'start' });
-        }
-      });
+        h('p', { text: 'Coins have no cash value. Postcards are pictures to keep and do not affect play.' }));
+      const keyboard = h('dl', { class: 'key-list' });
+      for (const [key, label] of [['Tab', 'Focus the board'], ['← ↑ ↓ →', 'Select a cell'], ['Enter / Space', 'Add or remove a spacer'], ['U', 'Undo'], ['R', 'Reset'], ['F', 'Finish'], ['?', 'Help']]) {
+        keyboard.append(h('dt', null, h('kbd', { text: key })), h('dd', { text: label }));
+      }
+      const finish = S.play?.mode === 'practice' ? 'Reach the target, then press Finish practice. Practice earns no coins.'
+        : S.play?.mode === 'round' ? settlementText(S.play.o.offer.reward)
+        : 'Reach the target, then press Finish. Extra points earn no extra coins.';
+      body.append(scoreExamples(), moveExample(), h('p', { class: 'finish-rule', text: finish }));
+      if (lessons) body.append(h('button', {
+        class: 'btn replay-examples',
+        type: 'button',
+        onClick: () => {
+          close();
+          replayLessons(S.state.tutorial);
+        },
+      }, icon('play'), 'Replay the examples'));
+      body.append(
+        fold('Tiles and controls', tileLegend({ types: true }),
+          h('p', { text: 'A spacer lifts a stack by one row. If you run out, tap a spacer to reuse it. Stacks stop at the top.' }),
+          h('p', { text: 'Reset removes all spacers. Undo reverses your last move, even a Reset.' })),
+        fold('Keyboard shortcuts', keyboard),
+        about);
+      if (details) {
+        about.setAttribute('open', '');
+        requestAnimationFrame(() => {
+          const summary = about.querySelector('summary');
+          if (summary?.isConnected) {
+            summary.focus({ preventScroll: true });
+            summary.scrollIntoView({ block: 'start' });
+          }
+        });
+      }
     },
   });
 }
@@ -185,8 +184,8 @@ function showLanding() {
   // Leave price and redemption timing entirely to the configured offer.
   const terms = st.coinsHelp?.replace('Coins can be traded for postcards: pictures to keep.', '').trim();
   const intro = h('ul', { class: 'points' },
-    info(logo(), 'Learn the moves', 'Three short examples and a practice puzzle get you started.'),
-    info(h('span', { class: 'coin', 'aria-hidden': 'true' }), 'Earn coins', 'See the reward up front. Reach the target and press Finish to earn it.'),
+    info(logo(), 'Learn the moves', 'Three short examples and a practice puzzle.'),
+    info(h('span', { class: 'coin', 'aria-hidden': 'true' }), 'Earn coins', 'Reach the target, then press Finish.'),
     st.coinsHelp ? info(postStamp(), 'Trade coins for postcards', terms || 'Choose a picture to keep, save or share.') : null,
   );
   const privacy = h('p', { class: 'fineprint privacy' },
@@ -198,7 +197,7 @@ function showLanding() {
         h('div', { class: 'title-center' },
           crest(),
           h('h1', { class: 'title' }, h('span', { class: 'sr-only', text: 'Gapline' }), wordmark()),
-          h('p', { class: 'lede', text: 'Slide spacers under bricks to match the row guides.' }),
+          h('p', { class: 'lede', text: 'Lift bricks to match the symbols on the left.' }),
           consent ? null : h('div', { class: 'title-actions' },
             startButton,
             h('button', { class: 'btn btn-big', type: 'button', onClick: () => void help() }, icon('book'), 'How to play')),
@@ -294,8 +293,8 @@ function rewardPathView(path) {
     ),
   );
   const list = h('ol', { class: 'path' }, ...chips);
-  const what = path.showDifficulty ? 'Reward and difficulty band' : 'Reward';
-  const label = path.scope === 'all' ? `${what} for each of the ${path.totalRounds} rounds` : `${what} for the rounds coming up`;
+  const what = path.showDifficulty ? 'Rewards and difficulty' : 'Rewards';
+  const label = path.scope === 'all' ? `${what} by round` : `Upcoming ${what.toLowerCase()}`;
   // Record exactly what was displayed, once per distinct content.
   const shown = JSON.stringify(path);
   if (shown !== S.previewShown) {
@@ -309,7 +308,7 @@ function rewardPathView(path) {
 /** @param {any} r */
 function resultBanner(r) {
   if (!r) return null;
-  if (r.tutorial) return h('div', { class: 'banner banner-good' }, h('strong', { text: 'Practice finished.' }), ' From here on, each puzzle shows its coin reward before you start.');
+  if (r.tutorial) return h('div', { class: 'banner banner-good' }, h('strong', { text: 'Practice finished.' }));
   if (r.skipped) return h('div', { class: 'banner' }, h('strong', { text: `Round ${r.round} skipped.` }), ' No coins for that one.');
   if (r.practice) return h('div', { class: 'banner banner-good' }, h('strong', { text: 'Practice puzzle finished.' }), ` Score ${r.score}, target ${r.target}.`);
   return h(
@@ -393,13 +392,13 @@ async function showHub(kind = 'round') {
         'div',
         { class: 'offer' },
         h('h1', { class: 'eyebrow', text: practice ? `Practice puzzle ${offer.round}` : `Round ${offer.round} of ${offer.totalRounds}` }),
-        h('div', { class: 'offer-reward' }, h('span', { class: 'offer-label', text: practice ? 'Unpaid practice: no coins' : 'Reward for finishing this puzzle' }), practice ? null : coins(offer.reward, 'coins-big')),
+        practice ? null : h('div', { class: 'offer-reward' }, h('span', { class: 'offer-label', text: 'Reward' }), coins(offer.reward, 'coins-big')),
         offer.band ? h('p', { class: 'offer-band' }, 'Difficulty band: ', h('strong', { text: offer.band })) : null,
         h('p', { class: 'fineprint', text: settlementText(offer.reward) }),
         start,
       ),
       practice ? null : rewardPathView(st.rewardPath),
-      st.coinsHelp && !practice ? h('p', { class: 'fineprint coins-help', text: st.coinsHelp }) : null,
+      st.coinsHelp && !practice ? h('p', { class: 'fineprint coins-help', text: st.coinsHelp.replace('Coins can be traded for postcards: pictures to keep. ', '') }) : null,
       h(
         'div',
         { class: 'hub-actions' },
@@ -506,7 +505,7 @@ function showSummary(finished) {
         ? h('p', {
             class: 'banner',
             text: sum.open.atTarget
-              ? `Round ${sum.open.round} is saved at its target, but it is not finished: ${sum.open.rewardOffered > 0 ? `its ${sum.open.rewardOffered} ${coinWord(sum.open.rewardOffered)} are collected` : 'it is closed'} when you press Finish.`
+              ? `Round ${sum.open.round} saved at target. Return and press Finish${sum.open.rewardOffered > 0 ? ` to collect ${sum.open.rewardOffered} ${coinWord(sum.open.rewardOffered)}` : ''}.`
               : `Round ${sum.open.round} is saved as you left it.`,
           })
         : null,

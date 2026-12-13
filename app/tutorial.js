@@ -79,18 +79,18 @@ export function runLessons(host, lessons, opts) {
       mode: 'lesson',
       transport: localTransport,
       allowMove: (move) => {
-        if (!waiting) return 'Press Next to go on.';
+        if (!waiting) return `Press ${next.textContent}.`;
         const want = expected();
         if (move.col === want.col && move.pos === want.pos && move.op === want.op) return true;
-        return want.op === '+' ? 'For this step, use the brick the arrow points at.' : 'For this step, tap the spacer the arrow points at.';
+        return want.op === '+' ? 'Tap the brick under the arrow.' : 'Tap the spacer under the arrow.';
       },
       onMove: (_move, before, after) => {
         const step = steps[stepIndex];
         waiting = false;
         controller.hint(null);
         coach.classList.add('answered');
-        cue.replaceChildren(icon('check'), 'Move made');
-        coachText.textContent = String(step.after).replace('{delta}', `Score ${before.detail.score} → ${after.detail.score}`);
+        cue.replaceChildren(icon('check'), `Score ${before.detail.score} → ${after.detail.score}`);
+        coachText.textContent = String(step.after).replace('{delta}. ', '');
         const lastStep = stepIndex === steps.length - 1;
         next.textContent = !lastStep ? 'Next' : lessonIndex === lessons.length - 1 ? opts.lastLabel : 'Next example';
         next.hidden = false;
@@ -160,7 +160,7 @@ export async function showTutorial(ctx) {
         'section',
         { class: 'panel tutorial practice' },
         h('div', { class: 'lesson-head' }, h('span', { class: 'eyebrow', text: 'Practice puzzle' })),
-        h('p', { class: 'coach-text practice-say', text: ctx.tutorial.practiceText || 'Your turn. Raise the score to the target, then press Finish practice.' }),
+        h('p', { class: 'coach-text practice-say', text: ctx.tutorial.practiceText || 'Reach the target, then press Finish practice.' }),
         mount,
       ),
     );
@@ -181,7 +181,7 @@ export async function showTutorial(ctx) {
   const host = h('section', { class: 'panel tutorial' });
   setScreen('tutorial', host);
   api.log('screen_shown', { screen: 'tutorial_examples', version });
-  runLessons(host, lessons, { lastLabel: 'Start the practice puzzle', version, onPlay: ctx.onPlay, onDone: () => void practice() });
+  runLessons(host, lessons, { lastLabel: 'Start practice', version, onPlay: ctx.onPlay, onDone: () => void practice() });
 }
 
 /** Replay the examples in a panel, from Help. @param {any} tutorial */
@@ -191,7 +191,7 @@ export function replayLessons(tutorial) {
   api.log('help_examples_replayed', { version: tutorial.version });
   /** @type {{ destroy: () => void } | null} */ let runner = null;
   const panel = openPanel({
-    title: 'How to play: examples',
+    title: 'Guided examples',
     wide: true,
     full: true,
     build: (body, close) => {

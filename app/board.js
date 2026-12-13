@@ -351,9 +351,9 @@ export function tileLegend(o = {}) {
   const inset = (/** @type {number} */ at) => at + Math.round((size - chip) / 2);
   const items = el('div', 'tl-items');
   items.append(
-    item(`Row guide: ${name} scores here`, art((g, at) => drawGuideBrick(g, inset(at), inset(at), chip, type))),
-    item('Not scoring', art((g, at) => drawBrick(g, at, at, size, type, { lit: false }))),
-    item('Same brick, scoring', art((g, at) => drawBrick(g, at, at, size, type, { lit: true }))),
+    item(`Guide (${name})`, art((g, at) => drawGuideBrick(g, inset(at), inset(at), chip, type))),
+    item('No match', art((g, at) => drawBrick(g, at, at, size, type, { lit: false }))),
+    item('Match', art((g, at) => drawBrick(g, at, at, size, type, { lit: true }))),
     item('Spacer', art((g, at) => drawToken(g, at, at, size))),
     item('Selected', art((g, at) => {
       drawBrick(g, at, at, size, type, { lit: false });
@@ -361,7 +361,7 @@ export function tileLegend(o = {}) {
     })),
   );
   const caption = el('p', 'tl-caption');
-  caption.textContent = 'A brick keeps its symbol and its colour wherever it is. Its tile turns pale, with an inner frame, while it scores in its row.';
+  caption.textContent = 'Match a symbol on the left. Each pale brick scores 1 point.';
   const root = el('div', 'tile-legend');
   root.setAttribute('role', 'group');
   root.setAttribute('aria-label', 'What the tiles mean');
@@ -391,7 +391,7 @@ export class BoardView {
     /** @type {HTMLElement} */ this.scroll = el('div', 'board-scroll');
     /** @type {HTMLElement} */ this.root = el('div', 'board-frame');
     this.miniLabel = el('div', 'board-mini-label');
-    this.miniLabel.textContent = 'Whole board: pale squares score. Drag to pan.';
+    this.miniLabel.textContent = 'Drag to see more columns.';
     const row = el('div', 'board-row');
     this.mini.setAttribute('aria-hidden', 'true');
     this.guides.setAttribute('aria-hidden', 'true');

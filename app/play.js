@@ -20,11 +20,11 @@ import { undoStackFromLog, inverseMoves, SRC_PLAYER, SRC_UNDO, SRC_RESET } from 
 const IDLE_CAP_MS = 30000;
 const MAX_UNSENT_TIMING = 1500;
 
-/** How the reward is settled, in one sentence, used wherever a reward is shown. @param {number} reward */
+/** Shown below the amount on the round offer. @param {number} reward */
 export function settlementText(reward) {
   return reward > 0
-    ? `Reach the target score, then press Finish to collect the ${reward} ${coinWord(reward)}. Scoring above the target does not change the reward.`
-    : 'Reach the target score, then press Finish. This one pays no coins.';
+    ? 'Reach the target, then press Finish to collect. Extra points earn no extra coins.'
+    : 'Reach the target, then press Finish. No coins this round.';
 }
 
 /** @param {string} guide */
@@ -35,10 +35,10 @@ function guideNames(guide) {
 /** Plain-language description of a cell, for the status line and screen readers. @param {import('./board.js').CellInfo} c */
 export function describeCell(c) {
   const where = `Column ${c.col + 1}, row ${c.row + 1}`;
-  if (c.kind === 'gap') return `${where}: spacer. Tap it or press Enter to take it back.`;
-  const row = c.guide ? `This row scores ${guideNames(c.guide)}` : 'This row has no guide, so nothing scores in it';
+  if (c.kind === 'gap') return `${where}: spacer. Press Enter to remove it.`;
+  const row = c.guide ? `Guide: ${guideNames(c.guide)}` : 'No guide';
   const name = BRICKS[/** @type {keyof typeof BRICKS} */ (c.type || 'A')].name;
-  return `${where}: ${name} brick. ${row}; the brick ${c.lit ? 'scores' : 'does not score'} here. Tap it or press Enter to slide a spacer under it.`;
+  return `${where}: ${name}. ${row}. ${c.lit ? '1 point' : 'No match'}.`;
 }
 
 /** Transport that sends an attempt to the server. */
@@ -109,7 +109,6 @@ export class PlayController {
     this.flushTimer = 0;
     this.heartbeat = 0;
     this.statusTimer = 0;
-    /** @type {number | null} */ this.lastDelta = null;
     this.build();
   }
 
@@ -124,7 +123,6 @@ export class PlayController {
       score: h('span', { class: 'hud-score-n' }),
       need: h('div', { class: 'hud-need' }),
       delta: h('span', { class: 'hud-delta', 'aria-hidden': 'true' }),
-      breakdown: h('span', { class: 'hud-breakdown-text' }),
       bar: h('div', { class: 'bar-fill' }),
       tokens: h('div', { class: 'pips', 'aria-hidden': 'true' }),
       tokensText: h('span', { class: 'hud-small hud-spacers-n' }),
@@ -133,7 +131,8 @@ export class PlayController {
       undo: btn('btn-plain undo', 'Undo', () => this.undo(), 'U'),
       reset: btn('btn-plain reset', 'Reset', () => this.reset(), 'R'),
     };
-    this.el.finish.textContent = this.mode === 'practice' ? 'Finish practice' : reward > 0 ? `Finish and collect ${reward} ${coinWord(reward)}` : 'Finish puzzle';
+    this.el.finish.textContent = this.mode === 'practice' ? 'Finish practice' : reward > 0 ? 'Finish & collect' : 'Finish puzzle';
+    if (reward > 0) this.el.finish.setAttribute('aria-label', `Finish & collect ${reward} ${coinWord(reward)}`);
 
     const boardMount = h('div', { class: 'board-well' });
     this.view = new BoardView(boardMount, {
@@ -154,7 +153,7 @@ export class PlayController {
       },
     });
 
-    const scoreBlock = h('div', { class: 'hud-block' }, h('span', { class: 'hud-label', text: 'Score' }), h('div', { class: 'hud-score' }, this.el.score, this.el.delta));
+    const scoreBlock = h('div', { class: 'hud-block' }, h('span', { class: 'hud-label', text: 'Score' }), h('div', { class: 'hud-score' }, this.el.score, lesson ? null : this.el.delta));
     const spacers = h('div', { class: 'hud-block' }, h('span', { class: 'hud-label', text: 'Spacers left' }), h('div', { class: 'hud-spacers' }, this.el.tokensText, this.el.tokens));
     const hudRow = h('div', { class: 'hud-row' }, scoreBlock);
     if (!lesson) {
@@ -162,23 +161,19 @@ export class PlayController {
     }
     hudRow.append(spacers);
     if (this.mode === 'round') {
-      // Coins are a separate thing from score: labelled as the reward and where it comes from.
-      hudRow.append(h('div', { class: 'hud-block hud-reward' }, h('span', { class: 'hud-label', text: 'Reward on Finish' }), reward > 0 ? coins(reward) : h('span', { class: 'hud-small', text: 'no coins' })));
+      hudRow.append(h('div', { class: 'hud-block hud-reward' }, h('span', { class: 'hud-label', text: 'Reward' }), reward > 0 ? coins(reward) : h('span', { class: 'hud-small', text: 'no coins' })));
     }
     const head = h('div', { class: 'hud' }, hudRow);
     if (!lesson) {
       head.append(
-        this.el.need,
         h(
           'div',
           { class: 'gapbar' },
-          h('span', { class: 'gapbar-end', text: `start ${this.startScore}` }),
-          h('div', { class: 'bar', role: 'img', 'aria-label': `Score between the starting score ${this.startScore} and the target ${p.target}` }, this.el.bar),
-          h('span', { class: 'gapbar-end', text: `target ${p.target}` }),
+          h('div', { class: 'bar', 'aria-hidden': 'true', title: `Progress from your starting score of ${this.startScore}` }, this.el.bar),
+          this.el.need,
         ),
       );
     }
-    head.append(h('div', { class: 'hud-breakdown' }, this.el.breakdown));
 
     const actions = h('div', { class: 'play-actions' });
     if (!lesson) {
@@ -194,9 +189,8 @@ export class PlayController {
     }
     const key = (/** @type {string} */ text) => h('kbd', { text });
     const keys = h('div', { class: 'keys-help' },
-      h('span', null, key('← ↑ ↓ →'), ' arrow keys select a cell'),
-      h('span', null, key('Enter'), ' or ', key('Space'), ' place or remove'),
-      ...(lesson ? [] : [h('span', null, key('U'), ' undo'), h('span', null, key('R'), ' reset'), h('span', null, key('F'), ' finish')]));
+      h('span', null, key('← ↑ ↓ →'), ' Select'),
+      h('span', null, key('Enter'), ' or ', key('Space'), ' Add or remove spacer'));
 
     o.mount.replaceChildren(head, boardMount, this.el.status, keys, actions);
     this.view.setPuzzle(p, this.board);
@@ -259,7 +253,7 @@ export class PlayController {
   idleStatus() {
     if (this.mode === 'lesson') return '';
     // Coming back to a board that already meets the target: say what is left to do.
-    return this.complete ? this.targetText() : 'Tap a brick to slide a spacer under it. Tap a spacer to take it back.';
+    return this.complete ? this.targetText() : 'Tap a brick to lift it. Tap a spacer to take it back.';
   }
 
   /** @param {string} text @param {'info' | 'warn'} [tone] */
@@ -270,6 +264,12 @@ export class PlayController {
     this.el.status.classList.toggle('status-warn', tone === 'warn');
   }
 
+  /** Announce the new score alongside the move without repeating the HUD on screen. @param {string} message */
+  moveFeedback(message) {
+    this.setStatus(message);
+    this.el.status.append(h('span', { class: 'sr-only', text: ` Score ${this.el.score.textContent}. ${this.el.need.textContent}.` }));
+  }
+
   /** @param {import('./board.js').CellInfo | null} cell */
   showCell(cell) {
     if (cell && cell.kind !== 'empty') this.setStatus(describeCell(cell));
@@ -277,11 +277,10 @@ export class PlayController {
 
   /** Why a move was refused, said next to the board. @param {string} reason @param {number} col */
   refuse(reason, col) {
-    const p = this.puzzle;
     const why =
       {
-        no_tokens: `No spacers left: all ${p.tokenLimit} are on the board. Take one back by tapping it, or press Undo.`,
-        height_cap: `That column already reaches the top row (row ${p.heightCap}), so it cannot rise any further.`,
+        no_tokens: 'No spacers left. Tap one to take it back.',
+        height_cap: 'This stack is at the top. Try another column.',
         no_brick_above: 'A spacer has to go under a brick.',
         not_a_gap: 'There is no spacer there.',
       }[reason] || 'That move is not allowed.';
@@ -308,7 +307,7 @@ export class PlayController {
     const allowed = this.o.allowMove ? this.o.allowMove(move) : true;
     if (allowed !== true) {
       this.view.shake(cell.col);
-      this.setStatus(typeof allowed === 'string' ? allowed : 'Use the brick the arrow points at for this step.', 'warn');
+      this.setStatus(typeof allowed === 'string' ? allowed : 'Tap the brick under the arrow.', 'warn');
       return;
     }
     const reason = checkMove(this.puzzle, this.board, move);
@@ -319,18 +318,23 @@ export class PlayController {
     const after = this.refresh(false, before.detail.score);
     // Keep the selection on the thing that was used: the brick that rose, or the brick that dropped into place.
     this.view.select(move.col, move.op === '+' ? move.pos + 1 : move.pos, 'pointer');
-    this.setStatus(this.moveStatus(move, before.detail, after.detail) + this.crossingNote(before.detail.score, after.detail.score));
+    // Guided examples already announce the change in the coach.
+    if (this.mode === 'lesson') this.setStatus('');
+    else this.moveFeedback(this.moveStatus(move, before.detail, after.detail));
     this.o.onMove?.(move, before, after);
   }
 
-  /** One sentence on what a move did to the score. @param {any} move @param {any} before @param {any} after */
+  /** Brief feedback on the effect of a move. @param {any} move @param {any} before @param {any} after */
   moveStatus(move, before, after) {
-    const d = after.score - before.score;
-    const what = move.op === '+' ? 'Spacer placed. Stack up one row.' : 'Spacer removed. Stack down one row.';
-    const change = d === 0 ? 'Score unchanged.' : `Score ${d > 0 ? 'up' : 'down'} ${Math.abs(d)} (${before.score} to ${after.score}).`;
-    // Leave room for the explicit Finish instruction on narrow screens.
-    if (this.mode !== 'lesson' && before.score < this.puzzle.target && after.score >= this.puzzle.target) return change;
-    return `${what} ${change}`;
+    if (after.score >= this.puzzle.target) return this.targetText();
+    if (before.score >= this.puzzle.target) return 'Below target. Undo restores your score.';
+    const rows = after.fullRows.length - before.fullRows.length;
+    if (rows > 0) return rows === 1 ? 'Full row!' : `${rows} more full rows!`;
+    if (rows < 0) return 'A row lost a match.';
+    const matches = after.matches - before.matches;
+    if (!matches) return move.op === '+' ? 'Spacer added. Same score.' : 'Spacer removed. Same score.';
+    const count = Math.abs(matches);
+    return `${count} ${count === 1 ? 'match' : 'matches'} ${matches > 0 ? 'gained' : 'lost'}.`;
   }
 
   undo() {
@@ -340,7 +344,7 @@ export class PlayController {
     const before = describeBoard(this.puzzle, this.board).detail.score;
     this.applyLogged(inverseMoves(last), SRC_UNDO, true);
     const after = this.refresh(false, before);
-    this.setStatus(`Undone${last.length > 1 ? ` (${last.length} spacers put back)` : ''}. Score ${before} to ${after.detail.score}.${this.crossingNote(before, after.detail.score)}`);
+    this.moveFeedback(`Move undone.${this.crossingNote(before, after.detail.score)}`);
   }
 
   reset() {
@@ -353,7 +357,7 @@ export class PlayController {
     const after = this.refresh(false, before);
     api.log('board_reset', { spacersCleared: clear.length, scoreBefore: before, scoreAfter: after.detail.score }, this.ids());
     // No confirmation: a reset is one Undo away from being reversed.
-    this.setStatus(`All ${clear.length} spacers taken back. Press Undo to put them back.${this.crossingNote(before, after.detail.score)}`);
+    this.moveFeedback(`Board reset. Press Undo to restore it.${this.crossingNote(before, after.detail.score)}`);
   }
 
   /** Keyboard shortcuts while the board has focus. @param {KeyboardEvent} e */
@@ -374,23 +378,18 @@ export class PlayController {
     const p = this.puzzle;
     const score = d.detail.score;
     this.el.score.textContent = String(score);
-    if (previousScore != null) {
+    if (previousScore == null) this.el.delta.textContent = '';
+    if (previousScore != null && this.mode !== 'lesson') {
       const delta = score - previousScore;
-      this.el.delta.textContent = delta > 0 ? `+${delta}` : delta < 0 ? `−${-delta}` : '±0';
-      this.el.delta.className = `hud-delta ${delta > 0 ? 'delta-up' : delta < 0 ? 'delta-down' : 'delta-flat'}`;
+      this.el.delta.textContent = delta > 0 ? `+${delta}` : delta < 0 ? `−${-delta}` : '';
+      this.el.delta.className = `hud-delta ${delta > 0 ? 'delta-up' : 'delta-down'}`;
     }
     const left = p.tokenLimit - d.gapsUsed;
     this.el.tokensText.textContent = `${left} of ${p.tokenLimit}`;
     this.el.tokens.replaceChildren(...(p.tokenLimit <= 20 ? Array.from({ length: p.tokenLimit }, (_, i) => h('span', { class: `pip${i < left ? ' pip-on' : ''}` })) : []));
-    // The score is matches plus the full-row bonus; say so, with the numbers.
-    const rows = d.detail.fullRows.length;
-    this.el.breakdown.textContent =
-      rows > 0
-        ? `${d.detail.matches} matching bricks + ${d.detail.bonus} bonus for ${rows} full row${rows > 1 ? 's' : ''}`
-        : `${d.detail.matches} matching bricks. Fill a row for a bonus.`;
     if (this.mode !== 'lesson') {
       const need = p.target - score;
-      this.el.need.textContent = need > 0 ? `${need} more point${need === 1 ? '' : 's'} needed` : 'Target reached';
+      this.el.need.textContent = need > 0 ? `${need} point${need === 1 ? '' : 's'} to go` : 'Target reached';
       this.el.need.classList.toggle('need-done', need <= 0);
       // The bar runs from the starting score to the target: it is empty before the first move.
       const span = Math.max(1, p.target - this.startScore);
@@ -407,8 +406,7 @@ export class PlayController {
 
   /** What to do once the target is met: nothing happens until the player presses Finish. */
   targetText() {
-    const reward = Number(this.o.offer.reward) || 0;
-    return `Target reached. Press "${this.el.finish.textContent}" when you are ready.${reward > 0 ? ' Scoring higher does not change the reward.' : ''}`;
+    return this.o.offer.reward > 0 ? 'Press Finish to collect your coins.' : `Press ${this.el.finish.textContent}.`;
   }
 
   /** A sentence for the status line when a change took the score across the target. @param {number} before @param {number} after */
@@ -416,7 +414,7 @@ export class PlayController {
     const target = this.puzzle.target;
     if (this.mode === 'lesson') return '';
     if (before < target && after >= target) return ` ${this.targetText()}`;
-    if (before >= target && after < target) return ` That is below the target again: ${target - after} more point${target - after === 1 ? '' : 's'} needed.`;
+    if (before >= target && after < target) return ' Below target again.';
     return '';
   }
 
