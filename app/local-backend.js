@@ -26,17 +26,42 @@ export class LocalError extends Error {
 }
 
 export const STORE_KEY = 'gapline.showcase.v2';
+export const PLAYTEST_KEY = 'gapline.playtest.v1';
+
+/** Build just one toy order from a browser-local draw, without a deck or quota.
+ * @param {any} pool @param {number} draw */
+function playtestOrder(pool, draw) {
+  const tasks = pool.puzzles.slice();
+  const last = tasks.length-1;
+  const swap = (/** @type {number} */ i) => { [tasks[i],tasks[last]]=[tasks[last],tasks[i]]; };
+  if (draw >= pool.switches) swap(0);
+  const j = draw % pool.switches;
+  if (j) swap(j);
+  return tasks.map(puzzle => ({puzzle, reward: pool.reward}));
+}
 
 /**
  * @param {Object} opts
  * @param {any} opts.data  Bundled showcase data (tools/build_showcase.mjs).
+ * @param {any} [opts.playtest] Optional public toy board pool.
  * @param {{ getItem: (k: string) => string | null, setItem: (k: string, v: string) => void, removeItem: (k: string) => void } | null} opts.storage
  */
-export function createLocalBackend({ data, storage }) {
+export function createLocalBackend({ data, storage, playtest = null }) {
+  const key = playtest ? PLAYTEST_KEY : STORE_KEY;
+  if (playtest) {
+    data = {
+      buildId: playtest.version, defaultArm: 'playtest', cards: data.cards,
+      notice: 'Finish each puzzle to unlock the next. No real payments.',
+      tutorial: {...data.tutorial, required: true, skippable: false,
+        practice: playtest.practice.map((/** @type {any} */ puzzle) => ({puzzle, reward: 0}))},
+      arms: [{id:'playtest',rules:{skipAllowed:false,retryAllowed:true}}],
+    };
+  }
   const slot = () => ({ results: /** @type {{ status: string, earned: number }[]} */ ([]), attempt: /** @type {any} */ (null), attempts: 0, last: /** @type {any} */ (null) });
   const fresh = () => ({
     buildId: data.buildId,
     armId: data.defaultArm,
+    ...(playtest ? { draw: null } : {}),
     tutorialDone: false,
     balance: 0,
     owned: /** @type {string[]} */ ([]),
@@ -47,7 +72,7 @@ export function createLocalBackend({ data, storage }) {
 
   const load = () => {
     try {
-      const saved = JSON.parse(storage?.getItem(STORE_KEY) || 'null');
+      const saved = JSON.parse(storage?.getItem(key) || 'null');
       // Progress from a different build of the showcase is discarded rather than misread.
       if (saved && saved.buildId === data.buildId && data.arms.some((/** @type {any} */ a) => a.id === saved.armId)) return saved;
     } catch {
@@ -56,15 +81,18 @@ export function createLocalBackend({ data, storage }) {
     return fresh();
   };
   let st = load();
+  let volatile = false;
   const save = () => {
     try {
-      storage?.setItem(STORE_KEY, JSON.stringify(st));
+      storage?.setItem(key, JSON.stringify(st));
     } catch {
-      /* storage full or blocked: the showcase still works for this page load */
+      volatile = true; // Keep this page playable when storage is full or blocked.
     }
   };
 
-  const arm = () => data.arms.find((/** @type {any} */ a) => a.id === st.armId);
+  const arm = () => playtest
+    ? {...data.arms[0], rounds: playtestOrder(playtest, st.draw ?? 0)}
+    : data.arms.find((/** @type {any} */ a) => a.id === st.armId);
   /** @param {'round' | 'tutorial'} kind @returns {{ reward: number, puzzle: any, solution: any[] }[]} */
   const listFor = (kind) => (kind === 'tutorial' ? data.tutorial.practice : arm().rounds);
   /** @param {'round' | 'tutorial'} kind */
@@ -124,6 +152,10 @@ export function createLocalBackend({ data, storage }) {
       return { ok: false, reason: 'out_of_sync', total: a.moves.length, board: a.board, score: a.score };
     }
     if (!Array.isArray(moves)) throw new LocalError('bad_moves', 400);
+    if (playtest && (fromIndex + moves.length < a.moves.length || moves.slice(0,a.moves.length-fromIndex)
+        .some((m,i)=>JSON.stringify(m)!==JSON.stringify(a.moves[fromIndex+i])))) {
+      return {ok:false,reason:'stale_board',total:a.moves.length,board:a.board,score:a.score,moves:a.moves};
+    }
     let board = a.board;
     let rejected = null;
     let applied = 0;
@@ -190,7 +222,7 @@ export function createLocalBackend({ data, storage }) {
     const live = st.round.attempt;
     const openItem = live ? a.rounds[results.length] : null;
     return {
-      open: openItem ? { round: results.length + 1, rewardOffered: openItem.reward, atTarget: live.score >= openItem.puzzle.target, moves: live.moves.length } : null,
+      open: openItem ? { round: results.length + 1, rewardOffered: openItem.reward, atTarget: live.score >= openItem.puzzle.target, moves: live.moves.length, ...(playtest ? {retryId:live.id} : {}) } : null,
       session: { completed: st.session?.completed ?? 0, skipped: st.session?.skipped ?? 0, earned: st.session?.earned ?? 0 },
       overall: {
         completed: count('completed'),
@@ -211,6 +243,7 @@ export function createLocalBackend({ data, storage }) {
     const prices = [...new Set(data.cards.cards.map(priceOf))].sort((x, y) => x - y);
     return {
       phase: 'showcase',
+      ...(playtest ? {playtest:true, toy:true, playtestReward:playtest.reward} : {}),
       dataClass: 'none',
       uiVersion: UI_VERSION,
       recording: false,
@@ -227,9 +260,9 @@ export function createLocalBackend({ data, storage }) {
         practiceText: data.tutorial.practiceText || null,
         practiceCount: data.tutorial.practice.length,
       },
-      baseline: null,
-      eligible: st.tutorialDone || data.tutorial.required !== true,
-      assigned: true,
+      baseline: playtest ? {due:st.tutorialDone && st.draw==null,questions:playtest.questions,version:playtest.version} : null,
+      eligible: playtest ? st.draw!=null : st.tutorialDone || data.tutorial.required !== true,
+      assigned: !playtest || st.draw!=null,
       balance: st.balance,
       coinsHelp: `Coins can be traded for postcards: pictures to keep. ${prices.length === 1 ? `Each postcard costs ${prices[0]} coins.` : `Postcards cost ${prices[0]} to ${prices[prices.length - 1]} coins.`}`,
       cards: { available: true, redemptionOpen: true },
@@ -241,7 +274,7 @@ export function createLocalBackend({ data, storage }) {
       afterSchedule: { practice: false, practiceLeft: 0, replay: true },
       cardsOwned: st.owned.length,
       summary: summarize(),
-      devTools: { armId: st.armId, arms: data.arms.map((/** @type {any} */ x) => ({ id: x.id, label: x.label, weight: x.weight })), assignedBy: 'showcase', showcase: true },
+      devTools: playtest ? null : { armId: st.armId, arms: data.arms.map((/** @type {any} */ x) => ({ id: x.id, label: x.label, weight: x.weight })), assignedBy: 'showcase', showcase: true },
     };
   };
 
@@ -258,6 +291,16 @@ export function createLocalBackend({ data, storage }) {
 
     'GET /api/state': () => buildState(),
 
+    'POST /api/baseline': () => {
+      // This is a visual rehearsal. Discard the answers before any storage write.
+      if (!playtest || !st.tutorialDone) throw new LocalError('tutorial_required', 409);
+      if (st.draw == null) {
+        st.draw = Math.floor(Math.random()*2*playtest.switches);
+        save();
+      }
+      return {state:buildState()};
+    },
+
     'POST /api/offer': (body) => {
       // The showcase has no after-schedule practice; it offers "Play again" instead.
       if (body.kind === 'practice') return { finished: true, totalRounds: 0 };
@@ -265,7 +308,9 @@ export function createLocalBackend({ data, storage }) {
       if (kind === 'round' && data.tutorial.required && !st.tutorialDone) throw new LocalError('tutorial_required', 409);
       const open = openOffer(kind);
       if (!open) return { finished: true, totalRounds: listFor(kind).length };
-      return { finished: false, offer: open.offer, attempt: publicAttempt(holder(kind).attempt) };
+      const attempt = publicAttempt(holder(kind).attempt);
+      if (playtest && kind==='round' && !attempt) open.offer.puzzle = null;
+      return { finished: false, offer: open.offer, attempt };
     },
 
     'POST /api/attempt/start': (body) => {
@@ -273,7 +318,19 @@ export function createLocalBackend({ data, storage }) {
       if (!kind) throw new LocalError('offer_closed', 409);
       const attempt = startAttempt(kind);
       save();
-      return { attempt: publicAttempt(attempt) };
+      return { attempt: publicAttempt(attempt), ...(playtest && kind==='round' ? {puzzle:openOffer(kind)?.item.puzzle} : {}) };
+    },
+
+    'POST /api/attempt/retry': (body) => {
+      const h = st.round;
+      if (!playtest || !h.attempt) throw new LocalError('attempt_closed',409);
+      if (h.attempt.id === body.attemptId) {
+        h.attempt = null;
+        const a = startAttempt('round');
+        a.previous = body.attemptId;
+        save();
+      } else if (h.attempt.previous !== body.attemptId) throw new LocalError('attempt_closed',409);
+      return {attempt:publicAttempt(h.attempt)};
     },
 
     'POST /api/attempt/moves': (body) => {
@@ -426,6 +483,13 @@ export function createLocalBackend({ data, storage }) {
   return {
     /** @param {string} method @param {string} path @param {any} [body] */
     handle(method, path, body = {}) {
+      if (playtest) {
+        if (storage && !volatile) st=load();
+        if (path.startsWith('/api/dev/')) throw new LocalError('dev_tools_disabled', 403);
+        if (st.draw==null && ((path==='/api/offer' && body.kind!=='tutorial') ||
+            (path==='/api/attempt/start' && body.offerId!==openOffer('tutorial')?.offer.offerId)))
+          throw new LocalError('onboarding_required',409);
+      }
       const route = routes[`${method} ${path}`];
       if (!route) throw new LocalError('not_found', 404);
       return route(body || {});

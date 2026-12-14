@@ -111,6 +111,7 @@ export class PlayController {
     this.heartbeat = 0;
     this.statusTimer = 0;
     this.build();
+    this.observer = api.observe?.(this);
   }
 
   build() {
@@ -218,6 +219,7 @@ export class PlayController {
     o.mount.addEventListener('keydown', this.onKeyInput);
     if (!lesson) {
       this.heartbeat = window.setInterval(() => {
+        this.observer?.note('heartbeat');
         api.log('activity_heartbeat', { attemptMs: this.now(), msSinceInput: Math.round(performance.now() - this.lastInput), visible: document.visibilityState === 'visible' }, this.ids());
       }, 20000);
     }
@@ -298,6 +300,7 @@ export class PlayController {
       this.board = applyMoveUnchecked(this.board, m);
       this.moves.push([m.col, m.pos, m.op, this.now(), src, act]);
     }
+    this.observer?.action();
     this.view.setBoard(this.board, animate && moves.length === 1 ? moves[0] : undefined);
     this.scheduleFlush();
   }
@@ -464,7 +467,10 @@ export class PlayController {
       try {
         const res = await this.transport.moves({ attemptId: this.attemptId, fromIndex: from, moves: this.moves.slice(from), ...timing }, keepalive);
         this.delivered(timing);
-        if (res.ok) this.sent = Math.max(this.sent, res.total);
+        if (res.ok) {
+          this.sent = Math.max(this.sent, res.total);
+          this.observer?.ack(this.sent);
+        }
         else this.resync(res);
       } catch (err) {
         // Offline or a server hiccup: everything is still held here and goes out with the next try.
@@ -478,7 +484,9 @@ export class PlayController {
   /** The server's board wins. @param {any} res */
   resync(res) {
     this.board = res.board.slice();
-    this.moves = this.moves.slice(0, res.total);
+    this.moves = res.moves || this.moves.slice(0, res.total);
+    this.observer?.note('conflict');
+    this.observer?.ack(Infinity);
     this.sent = res.total;
     const history = undoStackFromLog(this.moves);
     this.undoStack = history.stack;
@@ -492,12 +500,17 @@ export class PlayController {
     if (this.busy || this.closed) return;
     if (!this.complete) return this.setStatus('Reach the target score first, then Finish.', 'warn');
     this.setBusy(true);
+    this.observer?.note('finish');
+    const confirmed = this.moves;
     try {
       await this.flushNow(false);
+      // A concurrent visit may have replaced the board while Finish was pending.
+      if (this.closed || this.moves !== confirmed) return this.setBusy(false);
       const timing = this.timing();
       const res = await this.transport.submit({ attemptId: this.attemptId, fromIndex: this.sent, moves: this.moves.slice(this.sent), ...timing });
       this.delivered(timing);
       if (res.complete) {
+        this.observer?.ack(Infinity);
         sound(res.reward > 0 ? 'finish' : 'row');
         this.destroy();
         this.o.onComplete?.(res);
@@ -506,6 +519,7 @@ export class PlayController {
       if (res.rejected) this.resync(res);
       else this.setStatus('The server scored this board below the target. Keep going.', 'warn');
     } catch (err) {
+      if (this.observer) api.log('client_error', { where: 'finish', code: err instanceof ApiError ? err.code : 'network' }, this.ids());
       toast(err instanceof ApiError && err.status < 500 && err.status > 0 ? 'This puzzle is already closed.' : 'Could not reach the server. Try again.', 'warn');
     }
     this.setBusy(false);
@@ -538,6 +552,7 @@ export class PlayController {
   async leave() {
     if (this.busy || this.closed) return;
     this.setBusy(true);
+    this.observer?.note('leave');
     await this.flushNow(false);
     this.destroy();
     this.o.onLeave?.();
@@ -546,6 +561,7 @@ export class PlayController {
   /** @param {boolean} busy */
   setBusy(busy) {
     this.busy = busy;
+    this.observer?.note(busy ? 'busy' : 'resume');
     this.view.locked = busy;
     this.o.mount.classList.toggle('is-busy', busy);
   }
@@ -563,6 +579,7 @@ export class PlayController {
 
   destroy() {
     this.closed = true;
+    this.observer?.stop();
     this.view.destroy();
     window.clearTimeout(this.flushTimer);
     window.clearTimeout(this.statusTimer);

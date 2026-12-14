@@ -9,8 +9,11 @@
  */
 import { createLocalBackend, LocalError } from './local-backend.js';
 import { SHOWCASE } from './showcase-data.js';
+import { PLAYTEST } from './playtest-data.js';
 
-const SESSION_STORE = 'gapline.showcase.session';
+const playtest = new URLSearchParams(location.search).get('preview') === 'calibration' ? PLAYTEST : null;
+const SESSION_STORE = playtest ? 'gapline.playtest.session' : 'gapline.showcase.session';
+if (playtest) document.title = 'Gapline · 5-round playtest';
 
 export class ApiError extends Error {
   /** @param {string} code @param {number} status @param {any} [detail] */
@@ -31,7 +34,7 @@ function store(which) {
   }
 }
 
-const backend = createLocalBackend({ data: SHOWCASE, storage: store('local') });
+const backend = createLocalBackend({ data: SHOWCASE, storage: store('local'), playtest });
 
 /** @param {string} method @param {string} path @param {any} [body] */
 function run(method, path, body) {
@@ -60,6 +63,7 @@ export const api = {
 
   /** @param {string} method @param {string} path @param {any} [body] */
   async call(method, path, body) {
+    if (playtest && navigator.locks) return navigator.locks.request('gapline.playtest', () => run(method, path, body));
     return run(method, path, body);
   },
 

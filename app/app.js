@@ -21,8 +21,8 @@ const S = { state: null, lastResult: null, play: null, previewShown: '' };
 
 const PHASE_TAG = { development: 'DEV BUILD', beta: 'BETA', calibration: 'PILOT', pilot: 'PILOT', study: '', showcase: 'SHOWCASE' };
 /** A rehearsal is a test run of a pilot or study configuration; it says so on every screen. */
-const tagOf = (/** @type {any} */ st) => (st.dataClass === 'rehearsal' ? 'TEST RUN' : PHASE_TAG[/** @type {keyof typeof PHASE_TAG} */ (st.phase)]);
-const VIEW_STORE = 'gapline.view';
+const tagOf = (/** @type {any} */ st) => (st.playtest ? 'PLAYTEST' : st.dataClass === 'rehearsal' ? 'TEST RUN' : PHASE_TAG[/** @type {keyof typeof PHASE_TAG} */ (st.phase)]);
+const viewStore = () => S.state?.playtest ? 'gapline.playtest.view' : 'gapline.view';
 
 /** False only in the browser-only showcase build, which sends nothing anywhere. */
 const recording = () => S.state?.recording !== false;
@@ -30,15 +30,15 @@ const recording = () => S.state?.recording !== false;
 /** Remember which side screen is open, so a reload comes back to it. @param {string | null} view */
 function rememberView(view) {
   try {
-    if (view) window.sessionStorage.setItem(VIEW_STORE, view);
-    else window.sessionStorage.removeItem(VIEW_STORE);
+    if (view) window.sessionStorage.setItem(viewStore(), view);
+    else window.sessionStorage.removeItem(viewStore());
   } catch {
     /* storage blocked: a reload simply returns to the main flow */
   }
 }
 function rememberedView() {
   try {
-    return window.sessionStorage.getItem(VIEW_STORE);
+    return window.sessionStorage.getItem(viewStore());
   } catch {
     return null;
   }
@@ -113,6 +113,7 @@ function renderTopbar() {
 
 /** What is and is not recorded, in the words used on the landing screen and in Help. */
 function dataParagraphs() {
+  if (S.state?.playtest) return ['Your puzzles and coins are saved separately in this browser. Answers are discarded. No study data is sent.'];
   if (!recording()) {
     return ['Your progress and coins stay in this browser. No server checks your score or records your moves. Use DEMO to switch puzzle sequences.'];
   }
@@ -136,7 +137,7 @@ async function help(details = false) {
       const about = fold('About and privacy',
         h('p', { text: 'Gapline is a research prototype about puzzle pacing.' }),
         h('p', {
-          text: 'The puzzles come from the public Borderlands Science phase-1 data release (McGill University, MMOS and Gearbox). This independent project has no affiliation with or endorsement from them. Playing here does not contribute to scientific analysis of the puzzles.',
+          text: S.state?.toy ? 'These puzzles were made for playtesting.' : 'The puzzles come from the public Borderlands Science phase-1 data release (McGill University, MMOS and Gearbox). This independent project has no affiliation with or endorsement from them. Playing here does not contribute to scientific analysis of the puzzles.',
         }),
         ...dataParagraphs().map((/** @type {string} */ t) => h('p', { text: t })),
         h('p', { text: 'Coins have no cash value. Postcards are pictures to keep and do not affect play.' }));
@@ -236,11 +237,12 @@ function showLanding() {
   const terms = st.coinsHelp?.replace('Coins can be traded for postcards: pictures to keep.', '').trim();
   const intro = h('ul', { class: 'points' },
     info(logo(), 'Learn the moves', 'Three short examples and a practice puzzle.'),
-    info(h('span', { class: 'coin', 'aria-hidden': 'true' }), 'Earn coins', 'Reach the target, then press Finish.'),
+    info(h('span', { class: 'coin', 'aria-hidden': 'true' }), st.playtest ? st.progress.totalRounds + ' puzzles after practice' : 'Earn coins',
+      st.playtest ? 'Reach the target and press Finish for ' + st.playtestReward + ' coins per puzzle.' : 'Reach the target, then press Finish.'),
     st.coinsHelp ? info(postStamp(), 'Trade coins for postcards', terms || 'Choose a picture to keep, save or share.') : null,
   );
   const privacy = h('p', { class: 'fineprint privacy' },
-    recording() ? 'No account needed. Anonymous gameplay data is recorded for research. ' : 'Nothing is recorded or sent anywhere. ',
+    st.playtest ? 'Playtest only. Progress stays in this browser. ' : recording() ? 'No account needed. Anonymous gameplay data is recorded for research. ' : 'Nothing is recorded or sent anywhere. ',
     h('button', { class: 'linklike', type: 'button', text: 'Details', onClick: () => void help(true) }));
   setScreen('landing',
     h('section', { class: 'landing' + (consent ? ' has-consent' : '') },
@@ -262,7 +264,8 @@ function showLanding() {
       h('footer', { class: 'landing-footer' },
         h('p', { class: 'fineprint', text: 'Stop anytime. Your place and coins are saved.' }),
         !consent ? privacy : null,
-        st.notice ? h('p', { class: 'fineprint notice', text: st.notice }) : null),
+        st.notice ? h('p', { class: 'fineprint notice', text: st.notice }) : null,
+        st.playtest ? h('a', { class: 'linklike', href: '?', text: 'Back to showcase' }) : null),
     ),
   );
 }
@@ -301,6 +304,7 @@ function showBaseline() {
       { class: 'panel panel-narrow' },
       h('span', { class: 'eyebrow', text: 'Before the puzzles' }),
       h('h1', { text: 'A couple of quick questions' }),
+      S.state.playtest ? h('p', { class: 'fineprint', text: 'Preview only. Your answers are discarded.' }) : null,
       ...base.questions.map((/** @type {any} */ q) => choiceQuestion(q, q.options, (i) => {
         answers[q.id] = i;
         send.disabled = Object.keys(answers).length < base.questions.length;
@@ -415,7 +419,6 @@ async function showHub(kind = 'round') {
   const st = S.state;
   const practice = offer.kind === 'practice';
   api.log('screen_shown', { screen: 'hub', kind: offer.kind });
-  api.log('offer_shown', { kind: offer.kind, round: offer.round, totalRounds: offer.totalRounds, reward: offer.reward, band: offer.band || null, columns: offer.puzzle.columns.length, target: offer.puzzle.target, settlementText: settlementText(offer.reward) }, { offerId: offer.offerId });
   const start = /** @type {HTMLButtonElement} */ (
     h('button', {
       class: 'btn btn-primary btn-big',
@@ -427,7 +430,7 @@ async function showHub(kind = 'round') {
           sound('start');
           const started = await api.call('POST', '/api/attempt/start', { offerId: offer.offerId });
           S.lastResult = null;
-          showPlay(offer, started.attempt);
+          showPlay(started.puzzle ? {...offer,puzzle:started.puzzle} : offer, started.attempt);
         }),
     })
   );
@@ -459,6 +462,7 @@ async function showHub(kind = 'round') {
       ),
     ),
   );
+  api.log('offer_shown', { kind: offer.kind, round: offer.round, totalRounds: offer.totalRounds, reward: offer.reward, band: offer.band || null, columns: offer.puzzle?.columns.length, target: offer.puzzle?.target, settlementText: settlementText(offer.reward) }, { offerId: offer.offerId });
   if (!survey) start.focus({ preventScroll: true });
 }
 
@@ -521,6 +525,13 @@ function showSummary(finished) {
       await then();
     });
   /** @type {(HTMLElement | null)[]} */ const nextActions = [h('button', { class: 'btn btn-plain', type: 'button', onClick: () => void openCards() }, icon('picture'), 'Postcards')];
+  if (!done && sum.open?.retryId && sum.open.moves && !sum.open.atTarget) {
+    nextActions.push(h('button', { class: 'btn btn-plain', type: 'button', text: 'Retry from start',
+      onClick: continueSession(async () => {
+        await api.call('POST','/api/attempt/retry',{attemptId:sum.open.retryId});
+        await showHub('round');
+      }) }));
+  }
   if (!done) nextActions.push(h('button', { class: 'btn btn-primary', type: 'button', text: 'Keep playing', onClick: continueSession(() => showHub('round')) }));
   else if (st.afterSchedule?.replay) {
     // Showcase only: play the same example sequence again. Coins and postcards stay.
@@ -562,9 +573,9 @@ function showSummary(finished) {
           })
         : null,
       done
-        ? h('p', { class: 'lede', text: st.afterSchedule?.replay ? 'You can play the sequence again, or pick another one with the DEMO button. Your coins and postcards stay.' : st.afterSchedule?.practice ? 'Your coins stay yours and can still be traded for postcards. You can keep playing unpaid practice puzzles, or come back later.' : 'Thank you for playing. Your coins stay yours: you can come back any time to trade them for postcards.' })
+        ? h('p', { class: 'lede', text: st.playtest ? 'Replay the same order or return to the showcase.' : st.afterSchedule?.replay ? 'You can play the sequence again, or pick another one with the DEMO button. Your coins and postcards stay.' : st.afterSchedule?.practice ? 'Your coins stay yours and can still be traded for postcards. You can keep playing unpaid practice puzzles, or come back later.' : 'Thank you for playing. Your coins stay yours: you can come back any time to trade them for postcards.' })
         : h('p', { class: 'lede', text: 'Your place and your coins are saved in this browser. Come back any time to continue with the same round.' }),
-      h('div', { class: 'hub-actions' }, ...nextActions),
+      h('div', { class: 'hub-actions' }, ...nextActions, st.playtest ? h('a', { class: 'btn btn-plain', href: '?', text: 'Back to showcase' }) : null),
     ),
   );
 }
@@ -629,6 +640,7 @@ function mountDevTools() {
     'div',
     { class: 'dev-panel', id: 'dev-panel', hidden: true },
     h('strong', { text: showcase ? 'Showcase controls' : 'Development tools' }),
+    showcase ? h('a', { class: 'btn btn-primary', href: '?preview=calibration', text: 'Try the 5-round playtest' }) : null,
     h('p', { class: 'fineprint', text: showcase ? `Current sequence: ${dev.armId}. These controls exist only in this showcase.` : `Arm: ${dev.armId || 'not assigned yet'}${dev.bundleId ? `, bundle ${dev.bundleId}` : ''} (${dev.assignedBy || 'pending'}). Not shown to participants.` }),
     h('label', { class: 'dev-row' }, showcase ? 'Switch sequence and restart' : 'Switch arm and restart', select),
     describe,
@@ -701,6 +713,7 @@ async function route() {
   const st = S.state;
   if (st.tutorial.required && !st.tutorial.done) return showLanding();
   if (st.baseline?.due) return showBaseline();
+  if (st.slotsFull) return setScreen('closed', h('p', { class: 'panel', text: 'All test slots are filled. No puzzles were assigned.' }));
   if (rememberedView() === 'cards' && st.cards?.available !== false) return openCards();
   if (st.sessionEnded) return showSummary(false);
   return showHub('round');
