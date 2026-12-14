@@ -181,11 +181,21 @@ export class PlayController {
     if (!lesson) {
       actions.append(this.el.undo, this.el.reset);
       if (o.onHelp) actions.append(btn('btn-plain', 'Help', () => o.onHelp?.(), '?'));
-      if (this.mode !== 'practice' && o.skipAllowed) actions.append(btn('btn-plain', 'Skip', () => void this.skip()));
+      const skip=btn('btn-plain', 'Skip', () => void this.skip());
+      if (this.mode !== 'practice' && o.skipAllowed) actions.append(skip);
       if (o.leaveAllowed !== false && this.mode !== 'practice') actions.append(btn('btn-plain', 'Leave', () => void this.leave()));
       const icons = /** @type {const} */ ({ Undo: 'undo', Reset: 'reset', Help: 'help', Skip: 'skip', Leave: 'leave' });
       for (const button of actions.children) {
         button.prepend(icon(icons[/** @type {keyof typeof icons} */ (button.textContent)]));
+      }
+      if (this.mode === 'round') {
+        if(!o.skipAllowed) skip.prepend(icon('skip'));
+        const leave=actions.lastElementChild;
+        this.setSkipAllowed = (/** @type {boolean} */ allowed) => {
+          this.o.skipAllowed=allowed;
+          if (allowed && !skip.isConnected) actions.insertBefore(skip,leave);
+          else if (!allowed) skip.remove();
+        };
       }
       actions.append(this.el.finish);
     }

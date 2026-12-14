@@ -4,9 +4,8 @@ A browser-only showcase of Gapline, a research prototype puzzle game about how p
 
 - It runs entirely in the browser. Nothing is recorded or sent anywhere, and no server checks scores.
 - Progress and coins are kept in the visitor's own browser storage.
-- Open DEMO to switch example sequences or [try the five-round playtest](https://heliroum.github.io/gapline-demo/?preview=calibration).
-- The playtest uses invented boards. It discards answers and saves progress separately in this browser. No enrollment or study data collection.
-- Puzzles are a small excerpt of the public Borderlands Science phase-1 data release (McGill University, MMOS, Gearbox).
-  This is an independent project, not affiliated with or endorsed by them.
+- In DEMO select the sequence, inspect the opening ten puzzles, or change Allow skipping without restarting.
+- Six-column play continues after the opening. Difficulty bars are shortest solutions in moves. Human difficulty remains uncalibrated.
+- Puzzles are invented. The optional questions discard answers. No enrollment or study data collection.
 
 This folder is generated. Do not edit it by hand.

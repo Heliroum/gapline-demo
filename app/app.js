@@ -21,8 +21,8 @@ const S = { state: null, lastResult: null, play: null, previewShown: '' };
 
 const PHASE_TAG = { development: 'DEV BUILD', beta: 'BETA', calibration: 'PILOT', pilot: 'PILOT', study: '', showcase: 'SHOWCASE' };
 /** A rehearsal is a test run of a pilot or study configuration; it says so on every screen. */
-const tagOf = (/** @type {any} */ st) => (st.playtest ? 'PLAYTEST' : st.dataClass === 'rehearsal' ? 'TEST RUN' : PHASE_TAG[/** @type {keyof typeof PHASE_TAG} */ (st.phase)]);
-const viewStore = () => S.state?.playtest ? 'gapline.playtest.view' : 'gapline.view';
+const tagOf = (/** @type {any} */ st) => (st.dataClass === 'rehearsal' ? 'TEST RUN' : PHASE_TAG[/** @type {keyof typeof PHASE_TAG} */ (st.phase)]);
+const viewStore = () => S.state?.openPool ? 'gapline.pool.view' : 'gapline.view';
 
 /** False only in the browser-only showcase build, which sends nothing anywhere. */
 const recording = () => S.state?.recording !== false;
@@ -113,7 +113,7 @@ function renderTopbar() {
 
 /** What is and is not recorded, in the words used on the landing screen and in Help. */
 function dataParagraphs() {
-  if (S.state?.playtest) return ['Your puzzles and coins are saved separately in this browser. Answers are discarded. No study data is sent.'];
+  if (S.state?.openPool) return ['Progress stays in this browser. Answers are discarded. Use DEMO to choose a sequence or turn skipping on or off.'];
   if (!recording()) {
     return ['Your progress and coins stay in this browser. No server checks your score or records your moves. Use DEMO to switch puzzle sequences.'];
   }
@@ -237,12 +237,11 @@ function showLanding() {
   const terms = st.coinsHelp?.replace('Coins can be traded for postcards: pictures to keep.', '').trim();
   const intro = h('ul', { class: 'points' },
     info(logo(), 'Learn the moves', 'Three short examples and a practice puzzle.'),
-    info(h('span', { class: 'coin', 'aria-hidden': 'true' }), st.playtest ? st.progress.totalRounds + ' puzzles after practice' : 'Earn coins',
-      st.playtest ? 'Reach the target and press Finish for ' + st.playtestReward + ' coins per puzzle.' : 'Reach the target, then press Finish.'),
+    info(h('span', { class: 'coin', 'aria-hidden': 'true' }), 'Earn coins', 'Reach the target, then press Finish.'),
     st.coinsHelp ? info(postStamp(), 'Trade coins for postcards', terms || 'Choose a picture to keep, save or share.') : null,
   );
   const privacy = h('p', { class: 'fineprint privacy' },
-    st.playtest ? 'Playtest only. Progress stays in this browser. ' : recording() ? 'No account needed. Anonymous gameplay data is recorded for research. ' : 'Nothing is recorded or sent anywhere. ',
+    recording() ? 'No account needed. Anonymous gameplay data is recorded for research. ' : 'Nothing is recorded or sent anywhere. ',
     h('button', { class: 'linklike', type: 'button', text: 'Details', onClick: () => void help(true) }));
   setScreen('landing',
     h('section', { class: 'landing' + (consent ? ' has-consent' : '') },
@@ -264,8 +263,7 @@ function showLanding() {
       h('footer', { class: 'landing-footer' },
         h('p', { class: 'fineprint', text: 'Stop anytime. Your place and coins are saved.' }),
         !consent ? privacy : null,
-        st.notice ? h('p', { class: 'fineprint notice', text: st.notice }) : null,
-        st.playtest ? h('a', { class: 'linklike', href: '?', text: 'Back to showcase' }) : null),
+        st.notice ? h('p', { class: 'fineprint notice', text: st.notice }) : null),
     ),
   );
 }
@@ -304,7 +302,7 @@ function showBaseline() {
       { class: 'panel panel-narrow' },
       h('span', { class: 'eyebrow', text: 'Before the puzzles' }),
       h('h1', { text: 'A couple of quick questions' }),
-      S.state.playtest ? h('p', { class: 'fineprint', text: 'Preview only. Your answers are discarded.' }) : null,
+      S.state.openPool ? h('p', { class: 'fineprint', text: 'Preview only. Your answers are discarded.' }) : null,
       ...base.questions.map((/** @type {any} */ q) => choiceQuestion(q, q.options, (i) => {
         answers[q.id] = i;
         send.disabled = Object.keys(answers).length < base.questions.length;
@@ -446,7 +444,7 @@ async function showHub(kind = 'round') {
       h(
         'div',
         { class: 'offer' },
-        h('h1', { class: 'eyebrow', text: practice ? `Practice puzzle ${offer.round}` : `Round ${offer.round} of ${offer.totalRounds}` }),
+        h('h1', { class: 'eyebrow', text: practice ? `Practice puzzle ${offer.round}` : offer.totalRounds == null ? `Puzzle ${offer.round}` : `Round ${offer.round} of ${offer.totalRounds}` }),
         practice ? null : h('div', { class: 'offer-reward' }, h('span', { class: 'offer-label', text: 'Reward' }), coins(offer.reward, 'coins-big')),
         offer.band ? h('p', { class: 'offer-band' }, 'Difficulty band: ', h('strong', { text: offer.band })) : null,
         h('p', { class: 'fineprint', text: settlementText(offer.reward) }),
@@ -472,7 +470,7 @@ async function showHub(kind = 'round') {
 function showPlay(offer, attempt) {
   const mount = h('div', { class: 'play-mount' });
   const practice = offer.kind === 'practice';
-  setScreen('play', h('section', { class: 'panel play' }, h('div', { class: 'play-head' }, h('span', { class: 'eyebrow', text: practice ? `Practice puzzle ${offer.round} (no coins)` : `Round ${offer.round} of ${offer.totalRounds}` })), mount));
+  setScreen('play', h('section', { class: 'panel play' }, h('div', { class: 'play-head' }, h('span', { class: 'eyebrow', text: practice ? `Practice puzzle ${offer.round} (no coins)` : offer.totalRounds == null ? `Puzzle ${offer.round}` : `Round ${offer.round} of ${offer.totalRounds}` })), mount));
   api.log('screen_shown', { screen: 'play' }, { offerId: offer.offerId, attemptId: attempt.attemptId });
   S.play = new PlayController({
     offer,
@@ -560,8 +558,8 @@ function showSummary(finished) {
         'div',
         { class: 'stats-group' },
         h('span', { class: 'eyebrow', text: 'Altogether' }),
-        h('div', { class: 'stats' }, stat('Puzzles finished', `${o.completed} of ${o.totalRounds}`), stat('Your coins now', coins(sum.balance))),
-        o.skipped ? h('p', { class: 'fineprint', text: `${o.skipped} round${o.skipped === 1 ? ' was' : 's were'} skipped, so ${o.roundsClosed} of ${o.totalRounds} rounds are behind you.` }) : null,
+        h('div', { class: 'stats' }, stat('Puzzles finished', st.openPool ? String(o.completed) : `${o.completed} of ${o.totalRounds}`), stat('Your coins now', coins(sum.balance))),
+        o.skipped ? h('p', { class: 'fineprint', text: st.openPool ? `Puzzles skipped · ${o.skipped}` : `${o.skipped} round${o.skipped === 1 ? ' was' : 's were'} skipped, so ${o.roundsClosed} of ${o.totalRounds} rounds are behind you.` }) : null,
       ),
       h('p', { class: 'fineprint', text: 'A visit runs from opening the game until you leave or are away for a while. Coins you spent on postcards are not in "Your coins now".' }),
       !done && sum.open
@@ -573,9 +571,9 @@ function showSummary(finished) {
           })
         : null,
       done
-        ? h('p', { class: 'lede', text: st.playtest ? 'Replay the same order or return to the showcase.' : st.afterSchedule?.replay ? 'You can play the sequence again, or pick another one with the DEMO button. Your coins and postcards stay.' : st.afterSchedule?.practice ? 'Your coins stay yours and can still be traded for postcards. You can keep playing unpaid practice puzzles, or come back later.' : 'Thank you for playing. Your coins stay yours: you can come back any time to trade them for postcards.' })
+        ? h('p', { class: 'lede', text: st.afterSchedule?.replay ? 'You can play the sequence again, or pick another one with the DEMO button. Your coins and postcards stay.' : st.afterSchedule?.practice ? 'Your coins stay yours and can still be traded for postcards. You can keep playing unpaid practice puzzles, or come back later.' : 'Thank you for playing. Your coins stay yours: you can come back any time to trade them for postcards.' })
         : h('p', { class: 'lede', text: 'Your place and your coins are saved in this browser. Come back any time to continue with the same round.' }),
-      h('div', { class: 'hub-actions' }, ...nextActions, st.playtest ? h('a', { class: 'btn btn-plain', href: '?', text: 'Back to showcase' }) : null),
+      h('div', { class: 'hub-actions' }, ...nextActions),
     ),
   );
 }
@@ -618,17 +616,38 @@ function mountDevTools() {
   const dev = S.state?.devTools;
   if (!dev) return;
   const showcase = dev.showcase === true;
-  const select = /** @type {HTMLSelectElement} */ (h('select', { class: 'dev-select', 'aria-label': 'Sequence' }, ...dev.arms.map((/** @type {any} */ a) => h('option', { value: a.id, text: `${a.id}${a.weight || showcase ? '' : ' (manual only)'}` }))));
+  const select = /** @type {HTMLSelectElement} */ (h('select', { class: 'dev-select', 'aria-label': 'Sequence' }, ...dev.arms.map((/** @type {any} */ a) => h('option', { value: a.id, text: a.name || `${a.id}${a.weight || showcase ? '' : ' (manual only)'}` }))));
   if (dev.armId) select.value = dev.armId;
   const describe = h('p', { class: 'fineprint dev-describe' });
+  const strip = h('div', {class:'dev-profile',role:'img'});
+  const skip = /** @type {HTMLInputElement} */ (h('input',{type:'checkbox',id:'demo-skip'}));
+  skip.checked=S.state.rules?.skipAllowed===true;
+  skip.addEventListener('change',async () => {
+    skip.disabled=true;
+    try{
+      S.state=(await api.call('POST','/api/dev/skip-rule',{allowed:skip.checked})).state;
+      S.play?.setSkipAllowed?.(skip.checked);
+    }catch{
+      skip.checked=!skip.checked;
+      toast('Could not change skipping. Try again.','warn');
+    }finally{skip.disabled=false;}
+  });
   const showDescription = () => {
-    describe.textContent = dev.arms.find((/** @type {any} */ a) => a.id === select.value)?.label || '';
+    const choice=dev.arms.find((/** @type {any} */ a) => a.id === select.value);
+    describe.textContent=choice?.label || '';
+    if(choice?.profile){
+      strip.setAttribute('aria-label','Minimum moves by puzzle. '+choice.profile.join(', '));
+      strip.replaceChildren(...choice.profile.map((/** @type {number} */ n, /** @type {number} */ i)=>
+        h('span',{class:'dev-step cost-'+n+(select.value===dev.armId && i===dev.position?' current':''),text:String(n),
+          title:'Puzzle '+(i+1)+' · '+n+' min. moves'})));
+    }
   };
   select.addEventListener('change', showDescription);
   showDescription();
   const resetTutorial = /** @type {HTMLInputElement} */ (h('input', { type: 'checkbox', id: 'dev-tut' }));
   const run = (/** @type {() => Promise<void>} */ fn) => () =>
     void guard(async () => {
+      if (dev.pool && S.play) await S.play.flushNow(false);
       S.play?.destroy();
       S.play = null;
       await fn();
@@ -638,17 +657,19 @@ function mountDevTools() {
     });
   const panel = h(
     'div',
-    { class: 'dev-panel', id: 'dev-panel', hidden: true },
+    { class: 'dev-panel'+(dev.pool?' pool-panel':''), id: 'dev-panel', hidden: true },
     h('strong', { text: showcase ? 'Showcase controls' : 'Development tools' }),
-    showcase ? h('a', { class: 'btn btn-primary', href: '?preview=calibration', text: 'Try the 5-round playtest' }) : null,
-    h('p', { class: 'fineprint', text: showcase ? `Current sequence: ${dev.armId}. These controls exist only in this showcase.` : `Arm: ${dev.armId || 'not assigned yet'}${dev.bundleId ? `, bundle ${dev.bundleId}` : ''} (${dev.assignedBy || 'pending'}). Not shown to participants.` }),
-    h('label', { class: 'dev-row' }, showcase ? 'Switch sequence and restart' : 'Switch arm and restart', select),
+    dev.pool ? h('p', {class:'demo-current',text:'Puzzle '+(dev.position+1)+' · '+dev.task+' · '+dev.minMoves+' move'+(dev.minMoves===1?'':'s')+' minimum'})
+      : h('p', {class:'fineprint',text:showcase?'Current sequence · '+dev.armId:'Arm · '+(dev.armId || 'pending')}),
+    h('label', { class: 'dev-row' }, showcase ? 'Sequence' : 'Switch arm and restart', select),
+    dev.pool ? h('div',{class:'dev-graph'},strip,h('span',{class:'fineprint',text:'Opening 10 · minimum moves'})) : null,
     describe,
-    h('label', { class: 'dev-row' }, resetTutorial, ' also replay tutorial'),
+    dev.pool ? h('label',{class:'dev-row demo-toggle'}, skip, 'Allow skipping') : null,
+    h('label', { class: 'dev-row' }, resetTutorial, 'Replay tutorial on switch'),
     h('button', {
-      class: 'btn btn-plain',
+      class: dev.pool ? 'btn btn-primary' : 'btn btn-plain',
       type: 'button',
-      text: showcase ? 'Switch' : 'Reassign',
+      text: dev.pool ? 'Switch & restart puzzles' : showcase ? 'Switch' : 'Reassign',
       onClick: run(async () => {
         S.state = (await api.call('POST', '/api/dev/reassign', { armId: select.value, resetTutorial: resetTutorial.checked })).state;
         S.lastResult = null;
@@ -691,7 +712,8 @@ function mountDevTools() {
 
 /** Opened from the DEV chip in the top bar, which exists only when the server enables dev tools. */
 function toggleDevTools() {
-  const panel = /** @type {HTMLElement | null} */ (document.querySelector('#dev .dev-panel'));
+  if (S.state?.openPool && document.getElementById('dev-panel')?.hidden) mountDevTools();
+  const panel = document.getElementById('dev-panel');
   if (!panel) return;
   panel.hidden = !panel.hidden;
   document.querySelector('.chip-dev')?.setAttribute('aria-expanded', String(!panel.hidden));

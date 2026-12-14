@@ -13,6 +13,7 @@
  */
 import { checkMove, applyMoveUnchecked, scoreBoard, resetMoves } from '../engine/engine.js';
 import { SOURCES, SRC_PLAYER } from '../shared/history.js';
+import { createPool, designs } from './playtest-data.js';
 import { UI_VERSION } from '../shared/version.js';
 
 export class LocalError extends Error {
@@ -26,42 +27,18 @@ export class LocalError extends Error {
 }
 
 export const STORE_KEY = 'gapline.showcase.v2';
-export const PLAYTEST_KEY = 'gapline.playtest.v1';
+export const POOL_KEY = 'gapline.showcase.pool.v1';
 
-/** Build just one toy order from a browser-local draw, without a deck or quota.
- * @param {any} pool @param {number} draw */
-function playtestOrder(pool, draw) {
-  const tasks = pool.puzzles.slice();
-  const last = tasks.length-1;
-  const swap = (/** @type {number} */ i) => { [tasks[i],tasks[last]]=[tasks[last],tasks[i]]; };
-  if (draw >= pool.switches) swap(0);
-  const j = draw % pool.switches;
-  if (j) swap(j);
-  return tasks.map(puzzle => ({puzzle, reward: pool.reward}));
-}
-
-/**
- * @param {Object} opts
- * @param {any} opts.data  Bundled showcase data (tools/build_showcase.mjs).
- * @param {any} [opts.playtest] Optional public toy board pool.
- * @param {{ getItem: (k: string) => string | null, setItem: (k: string, v: string) => void, removeItem: (k: string) => void } | null} opts.storage
- */
-export function createLocalBackend({ data, storage, playtest = null }) {
-  const key = playtest ? PLAYTEST_KEY : STORE_KEY;
-  if (playtest) {
-    data = {
-      buildId: playtest.version, defaultArm: 'playtest', cards: data.cards,
-      notice: 'Finish each puzzle to unlock the next. No real payments.',
-      tutorial: {...data.tutorial, required: true, skippable: false,
-        practice: playtest.practice.map((/** @type {any} */ puzzle) => ({puzzle, reward: 0}))},
-      arms: [{id:'playtest',rules:{skipAllowed:false,retryAllowed:true}}],
-    };
-  }
+/** @param {{data:any, storage:any, calibration?:boolean}} opts */
+export function createLocalBackend({ data, storage, calibration=false }) {
+  const pool = data.pool ? createPool(data.pool) : null;
+  const key = pool ? POOL_KEY : STORE_KEY;
+  if (pool) data={...data, arms:designs, tutorial:{...data.tutorial,practice:pool.practice}};
   const slot = () => ({ results: /** @type {{ status: string, earned: number }[]} */ ([]), attempt: /** @type {any} */ (null), attempts: 0, last: /** @type {any} */ (null) });
   const fresh = () => ({
     buildId: data.buildId,
-    armId: data.defaultArm,
-    ...(playtest ? { draw: null } : {}),
+    armId: pool && calibration ? 'A0' : data.defaultArm,
+    ...(pool ? {allowSkip:true, previewDone:false, run:0} : {}),
     tutorialDone: false,
     balance: 0,
     owned: /** @type {string[]} */ ([]),
@@ -78,7 +55,18 @@ export function createLocalBackend({ data, storage, playtest = null }) {
     } catch {
       /* unreadable storage: start fresh */
     }
-    return fresh();
+    const next=fresh();
+    // An old wide board cannot be resumed as a different board. Carry the
+    // wallet and tutorial forward, leaving both previous saves untouched.
+    if(pool) try {
+      const old=JSON.parse(storage?.getItem(calibration?'gapline.playtest.v1':STORE_KEY)||'null');
+      if(old && Number.isSafeInteger(old.balance) && old.balance>=0 && Array.isArray(old.owned)) {
+        next.balance=old.balance;
+        next.owned=old.owned.filter(id=>data.cards.cards.some(c=>c.id===id));
+        next.tutorialDone=!!old.tutorialDone;
+      }
+    } catch {}
+    return next;
   };
   let st = load();
   let volatile = false;
@@ -90,27 +78,30 @@ export function createLocalBackend({ data, storage, playtest = null }) {
     }
   };
 
-  const arm = () => playtest
-    ? {...data.arms[0], rounds: playtestOrder(playtest, st.draw ?? 0)}
-    : data.arms.find((/** @type {any} */ a) => a.id === st.armId);
+  const arm = () => {
+    const a=data.arms.find(x=>x.id===st.armId);
+    return pool ? {...a,rules:{skipAllowed:st.allowSkip,retryAllowed:true}} : a;
+  };
+  const questionsDue=()=>pool && st.tutorialDone && !st.previewDone && /^[AH][023]$/.test(st.armId);
   /** @param {'round' | 'tutorial'} kind @returns {{ reward: number, puzzle: any, solution: any[] }[]} */
-  const listFor = (kind) => (kind === 'tutorial' ? data.tutorial.practice : arm().rounds);
+  const listFor = (kind) => (kind === 'tutorial' ? data.tutorial.practice : pool ? [] : arm().rounds);
   /** @param {'round' | 'tutorial'} kind */
   const holder = (kind) => (kind === 'tutorial' ? st.tutorial : st.round);
   /** @param {'round' | 'tutorial'} kind @param {number} position */
-  const offerIdFor = (kind, position) => `${kind === 'tutorial' ? 'practice' : st.armId}:${kind}:${position}`;
+  const offerIdFor = (kind, position) => `${kind === 'tutorial' ? 'practice' : pool ? st.armId+'-'+st.run : st.armId}:${kind}:${position}`;
   const randomId = () => Math.random().toString(36).slice(2, 12);
 
   /** @param {'round' | 'tutorial'} kind */
   const openOffer = (kind) => {
     const list = listFor(kind);
     const position = holder(kind).results.length;
-    if (position >= list.length) return null;
-    const item = list[position];
+    const unlimited=pool && kind==='round';
+    if (!unlimited && position >= list.length) return null;
+    const item = unlimited ? pool.at(st.armId,position) : list[position];
     return {
       position,
       item,
-      offer: { offerId: offerIdFor(kind, position), kind, round: position + 1, totalRounds: list.length, reward: item.reward, band: null, puzzle: item.puzzle },
+      offer: { offerId: offerIdFor(kind, position), kind, round: position + 1, totalRounds: unlimited ? null : list.length, reward: item.reward, band: null, puzzle: item.puzzle },
     };
   };
 
@@ -152,7 +143,7 @@ export function createLocalBackend({ data, storage, playtest = null }) {
       return { ok: false, reason: 'out_of_sync', total: a.moves.length, board: a.board, score: a.score };
     }
     if (!Array.isArray(moves)) throw new LocalError('bad_moves', 400);
-    if (playtest && (fromIndex + moves.length < a.moves.length || moves.slice(0,a.moves.length-fromIndex)
+    if (pool && (fromIndex + moves.length < a.moves.length || moves.slice(0,a.moves.length-fromIndex)
         .some((m,i)=>JSON.stringify(m)!==JSON.stringify(a.moves[fromIndex+i])))) {
       return {ok:false,reason:'stale_board',total:a.moves.length,board:a.board,score:a.score,moves:a.moves};
     }
@@ -200,6 +191,7 @@ export function createLocalBackend({ data, storage, playtest = null }) {
   const priceOf = (card) => card.price ?? data.cards.price;
 
   const rewardPath = () => {
+    if(pool) return {scope:'none',items:[],totalRounds:null};
     const a = arm();
     const scope = a.preview?.rewardPath?.scope || 'none';
     const count = a.preview?.rewardPath?.count ?? null;
@@ -220,19 +212,19 @@ export function createLocalBackend({ data, storage, playtest = null }) {
     const results = st.round.results;
     const count = (/** @type {string} */ status) => results.filter((/** @type {any} */ r) => r.status === status).length;
     const live = st.round.attempt;
-    const openItem = live ? a.rounds[results.length] : null;
+    const openItem = live ? (pool ? pool.at(st.armId,results.length) : a.rounds[results.length]) : null;
     return {
-      open: openItem ? { round: results.length + 1, rewardOffered: openItem.reward, atTarget: live.score >= openItem.puzzle.target, moves: live.moves.length, ...(playtest ? {retryId:live.id} : {}) } : null,
+      open: openItem ? { round: results.length + 1, rewardOffered: openItem.reward, atTarget: live.score >= openItem.puzzle.target, moves: live.moves.length, ...(pool ? {retryId:live.id} : {}) } : null,
       session: { completed: st.session?.completed ?? 0, skipped: st.session?.skipped ?? 0, earned: st.session?.earned ?? 0 },
       overall: {
         completed: count('completed'),
         skipped: count('skipped'),
         earned: results.reduce((/** @type {number} */ s, /** @type {any} */ r) => s + r.earned, 0),
         roundsClosed: results.length,
-        totalRounds: a.rounds.length,
-        finished: results.length >= a.rounds.length,
+        totalRounds: pool ? null : a.rounds.length,
+        finished: !pool && results.length >= a.rounds.length,
       },
-      rounds: results.map((/** @type {any} */ r, /** @type {number} */ i) => ({ round: i + 1, outcome: r.status, rewardOffered: a.rounds[i].reward, earned: r.earned })),
+      rounds: results.map((/** @type {any} */ r, /** @type {number} */ i) => ({ round: i + 1, outcome: r.status, rewardOffered: pool ? pool.rewardAt(st.armId,i) : a.rounds[i].reward, earned: r.earned })),
       balance: st.balance,
     };
   };
@@ -243,7 +235,7 @@ export function createLocalBackend({ data, storage, playtest = null }) {
     const prices = [...new Set(data.cards.cards.map(priceOf))].sort((x, y) => x - y);
     return {
       phase: 'showcase',
-      ...(playtest ? {playtest:true, toy:true, playtestReward:playtest.reward} : {}),
+      ...(pool ? {openPool:true, toy:true} : {}),
       dataClass: 'none',
       uiVersion: UI_VERSION,
       recording: false,
@@ -260,21 +252,22 @@ export function createLocalBackend({ data, storage, playtest = null }) {
         practiceText: data.tutorial.practiceText || null,
         practiceCount: data.tutorial.practice.length,
       },
-      baseline: playtest ? {due:st.tutorialDone && st.draw==null,questions:playtest.questions,version:playtest.version} : null,
-      eligible: playtest ? st.draw!=null : st.tutorialDone || data.tutorial.required !== true,
-      assigned: !playtest || st.draw!=null,
+      baseline: questionsDue() ? {due:true,questions:data.pool.questions,version:data.pool.version} : null,
+      eligible: (st.tutorialDone || data.tutorial.required !== true) && !questionsDue(),
+      assigned: !pool || (st.tutorialDone && !questionsDue()),
       balance: st.balance,
       coinsHelp: `Coins can be traded for postcards: pictures to keep. ${prices.length === 1 ? `Each postcard costs ${prices[0]} coins.` : `Postcards cost ${prices[0]} to ${prices[prices.length - 1]} coins.`}`,
       cards: { available: true, redemptionOpen: true },
-      progress: { totalRounds: a.rounds.length, position, finished: position >= a.rounds.length },
+      progress: { totalRounds: pool ? null : a.rounds.length, position, finished: !pool && position >= a.rounds.length },
       rewardPath: rewardPath(),
       rules: { skipAllowed: a.rules.skipAllowed === true, retryAllowed: a.rules.retryAllowed !== false, progression: a.rules.skipAllowed === true ? 'skippable' : 'completion_gated' },
       survey: null,
       // The showcase lets a finished sequence be played again; the real system never re-opens a schedule.
-      afterSchedule: { practice: false, practiceLeft: 0, replay: true },
+      afterSchedule: { practice: false, practiceLeft: 0, replay: !pool },
       cardsOwned: st.owned.length,
       summary: summarize(),
-      devTools: playtest ? null : { armId: st.armId, arms: data.arms.map((/** @type {any} */ x) => ({ id: x.id, label: x.label, weight: x.weight })), assignedBy: 'showcase', showcase: true },
+      devTools: pool ? {armId:st.armId,arms:designs,showcase:true,pool:true,position,
+        task:pool.at(st.armId,position).role,minMoves:pool.at(st.armId,position).minMoves} : { armId: st.armId, arms: data.arms.map((/** @type {any} */ x) => ({ id: x.id, label: x.label, weight: x.weight })), assignedBy: 'showcase', showcase: true },
     };
   };
 
@@ -293,11 +286,9 @@ export function createLocalBackend({ data, storage, playtest = null }) {
 
     'POST /api/baseline': () => {
       // This is a visual rehearsal. Discard the answers before any storage write.
-      if (!playtest || !st.tutorialDone) throw new LocalError('tutorial_required', 409);
-      if (st.draw == null) {
-        st.draw = Math.floor(Math.random()*2*playtest.switches);
-        save();
-      }
+      if (!pool || !st.tutorialDone) throw new LocalError('tutorial_required',409);
+      st.previewDone=true;
+      save();
       return {state:buildState()};
     },
 
@@ -309,7 +300,7 @@ export function createLocalBackend({ data, storage, playtest = null }) {
       const open = openOffer(kind);
       if (!open) return { finished: true, totalRounds: listFor(kind).length };
       const attempt = publicAttempt(holder(kind).attempt);
-      if (playtest && kind==='round' && !attempt) open.offer.puzzle = null;
+      if (pool && kind==='round' && !attempt) open.offer.puzzle = null;
       return { finished: false, offer: open.offer, attempt };
     },
 
@@ -318,12 +309,12 @@ export function createLocalBackend({ data, storage, playtest = null }) {
       if (!kind) throw new LocalError('offer_closed', 409);
       const attempt = startAttempt(kind);
       save();
-      return { attempt: publicAttempt(attempt), ...(playtest && kind==='round' ? {puzzle:openOffer(kind)?.item.puzzle} : {}) };
+      return { attempt: publicAttempt(attempt), ...(pool && kind==='round' ? {puzzle:openOffer(kind)?.item.puzzle} : {}) };
     },
 
     'POST /api/attempt/retry': (body) => {
       const h = st.round;
-      if (!playtest || !h.attempt) throw new LocalError('attempt_closed',409);
+      if (!pool || !h.attempt) throw new LocalError('attempt_closed',409);
       if (h.attempt.id === body.attemptId) {
         h.attempt = null;
         const a = startAttempt('round');
@@ -392,6 +383,7 @@ export function createLocalBackend({ data, storage, playtest = null }) {
 
     // Showcase only: start the same example sequence again. Coins and postcards stay.
     'POST /api/replay': () => {
+      if(pool)throw new LocalError('open_pool',409);
       if (st.round.results.length < arm().rounds.length) throw new LocalError('schedule_not_finished', 409);
       st.round = slot();
       if (st.session) Object.assign(st.session, { completed: 0, skipped: 0, earned: 0, ended: false });
@@ -436,10 +428,20 @@ export function createLocalBackend({ data, storage, playtest = null }) {
     },
 
     // ---- showcase controls (the DEMO button)
+    'POST /api/dev/skip-rule': (body) => {
+      if(!pool || typeof body.allowed!=='boolean')throw new LocalError('bad_rule',400);
+      st.allowSkip=body.allowed;
+      save();
+      return {state:buildState()};
+    },
     'POST /api/dev/reassign': (body) => {
       const armId = body.armId || st.armId;
       if (!data.arms.some((/** @type {any} */ a) => a.id === armId)) throw new LocalError('unknown_arm', 400);
       st.armId = armId;
+      if(pool) {
+        st.run++;
+        if(body.resetTutorial)st.previewDone=false;
+      }
       st.round = slot();
       if (st.session) Object.assign(st.session, { completed: 0, skipped: 0, earned: 0, ended: false });
       if (body.resetTutorial) {
@@ -473,7 +475,9 @@ export function createLocalBackend({ data, storage, playtest = null }) {
 
     'POST /api/dev/reset': () => {
       const session = st.session;
+      const run=st.run;
       st = fresh();
+      if(pool)st.run=run+1;
       st.session = session ? { id: session.id, ended: false, completed: 0, skipped: 0, earned: 0 } : null;
       save();
       return { state: buildState() };
@@ -483,10 +487,10 @@ export function createLocalBackend({ data, storage, playtest = null }) {
   return {
     /** @param {string} method @param {string} path @param {any} [body] */
     handle(method, path, body = {}) {
-      if (playtest) {
+      if(pool){
         if (storage && !volatile) st=load();
-        if (path.startsWith('/api/dev/')) throw new LocalError('dev_tools_disabled', 403);
-        if (st.draw==null && ((path==='/api/offer' && body.kind!=='tutorial') ||
+        if((!st.tutorialDone || questionsDue()) && (
+            (path==='/api/offer' && body.kind!=='tutorial') ||
             (path==='/api/attempt/start' && body.offerId!==openOffer('tutorial')?.offer.offerId)))
           throw new LocalError('onboarding_required',409);
       }

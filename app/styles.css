@@ -843,3 +843,24 @@ body:has(.backdrop) { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+/* DEMO inspector. Bars carry numbers too, so color is optional. */
+.pool-panel {width:min(352px,calc(100vw - 2 * var(--gutter))); gap:10px; border-radius:18px; box-shadow:0 20px 55px #02051099}
+.pool-panel strong {font-size:19px;letter-spacing:-.03em}
+.pool-panel .demo-current {margin:-4px 0 3px;font-size:14px;color:var(--accent);font-weight:600}
+.pool-panel .dev-select {font:inherit;font-size:16px;min-height:42px;padding-inline:10px;color:var(--text)}
+.pool-panel .dev-row {font-size:14px;cursor:pointer}
+.pool-panel input {accent-color:var(--accent);width:18px;height:18px;margin:2px 4px 2px 0}
+.pool-panel .dev-describe {margin:0;line-height:1.35}
+.pool-panel .demo-toggle {border-top:1px solid var(--line);padding-top:10px;font-weight:650}
+.dev-graph {display:grid;gap:6px;padding:11px 12px 8px;border-radius:10px;background:var(--bg)}
+.dev-profile {display:grid;grid-template-columns:repeat(10,1fr);align-items:end;gap:5px;height:62px}
+.dev-step {display:flex;align-items:end;justify-content:center;border-radius:5px 5px 2px 2px;padding-bottom:2px;font:700 13px/16px var(--mono);color:var(--ink);background:#8ee1da}
+.dev-step.cost-1 {height:20px}
+.dev-step.cost-2 {height:28px}
+.dev-step.cost-3 {height:36px;background:#b6aaff}
+.dev-step.cost-4 {height:44px;background:#b6aaff}
+.dev-step.cost-5 {height:52px;background:#ffba89}
+.dev-step.cost-6 {height:60px;background:#ffba89}
+.dev-step.current {outline:1px solid white;outline-offset:2px}
+.pool-panel .dev-graph .fineprint {font-size:12px;text-align:center}
+.pool-panel .btn {flex-shrink:0}
