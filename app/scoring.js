@@ -74,7 +74,7 @@ export function scoreExamples() {
     h('table', { class: 'score-table', 'aria-label': 'Four separate scoring examples' },
       h('thead', null, h('tr', null, ...['Guide', 'Bricks', 'Points'].map(text => h('th', { scope: 'col', text })))),
       h('tbody', null, ...rows)),
-    h('p', { class: 'row-rule', text: 'Match every column in a row to earn a bonus. The row turns gold.' }),
+    h('p', { class: 'row-rule', text: 'Either symbol counts. When every brick in the row matches, it turns gold.' }),
     h('details', { class: 'help-fold bonus-rule' },
       h('summary', { text: 'How much is the bonus?' }),
       h('p', { text: `Count the bricks in all full rows together. Take ${100 * ROW_BONUS_NUM / ROW_BONUS_DEN}% and round up once.` }),
@@ -82,7 +82,7 @@ export function scoreExamples() {
 }
 
 // Same move as the second guided example. Score each state independently.
-const puzzle = { columns: ['AT', 'CT', 'T'], guides: ['AC', 'T'], tokenLimit: 1, heightCap: 2, target: 6 };
+const puzzle = { columns: ['AT', 'CG', 'T'], guides: ['AC', 'GT'], tokenLimit: 1, heightCap: 2, target: 6 };
 /** @param {boolean} lifted */
 export function demoPosition(lifted) {
   const board = lifted ? applyMove(puzzle, puzzle.columns, { col: 2, pos: 0, op: '+' }).board : puzzle.columns.slice();
@@ -99,8 +99,8 @@ export function moveExample() {
   const update = () => {
     const { board, detail } = demoPosition(lifted);
     const description = lifted
-      ? 'Three crosses match across the top. A spacer sits below the last cross.'
-      : 'Two crosses match across the top. The last cross is one row too low.';
+      ? 'Two crosses and a triangle complete the gold row.'
+      : 'A cross and a triangle match. The last cross is one row too low.';
     picture.replaceChildren(art(s * 5 + 6, s * 2, description, g => {
       puzzle.guides.forEach((guide, r) => {
         const y = (1 - r) * s;
@@ -117,6 +117,6 @@ export function moveExample() {
   update();
   return h('section', { class: 'move-example' },
     h('h3', { text: 'Try a move' }),
-    h('p', { text: 'Tap a brick to lift it and everything above it. Tap the spacer to lower the stack.' }),
+    h('p', { text: 'Tap any brick to lift it and everything above it. Tap a spacer to lower them.' }),
     h('div', { class: 'demo-stage' }, picture, result, action));
 }

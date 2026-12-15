@@ -362,12 +362,13 @@ function rewardPathView(path) {
 function resultBanner(r) {
   if (!r) return null;
   if (r.tutorial) return h('div', { class: 'banner banner-good' }, h('strong', { text: 'Practice finished.' }));
-  if (r.skipped) return h('div', { class: 'banner' }, h('strong', { text: `Round ${r.round} skipped.` }), ' No coins for that one.');
+  const unit=S.state.openPool || S.state.optionalPool ? 'Puzzle' : 'Round';
+  if (r.skipped) return h('div', { class: 'banner' }, h('strong', { text: `${unit} ${r.round} skipped.` }), ' No coins for that one.');
   if (r.practice) return h('div', { class: 'banner banner-good' }, h('strong', { text: 'Practice puzzle finished.' }), ` Score ${r.score}, target ${r.target}.`);
   return h(
     'div',
     { class: 'banner banner-good' },
-    h('strong', { text: `Round ${r.round} finished.` }),
+    h('strong', { text: `${unit} ${r.round} finished.` }),
     ` Score ${r.score}, target ${r.target}. `,
     h('span', { class: 'earned' }, '+', coins(r.reward)),
     h('span', { class: 'banner-balance' }, ' You now have ', coins(S.state.balance), '.'),
@@ -448,7 +449,8 @@ async function showHub(kind = 'round') {
         practice ? null : h('div', { class: 'offer-reward' }, h('span', { class: 'offer-label', text: 'Reward' }), coins(offer.reward, 'coins-big')),
         offer.band ? h('p', { class: 'offer-band' }, 'Difficulty band: ', h('strong', { text: offer.band })) : null,
         h('p', { class: 'fineprint', text: settlementText(offer.reward) }),
-        start,
+        st.openPool || st.optionalPool ? h('div',{class:'play-choice'},start,
+          h('button',{class:'btn btn-plain',type:'button',onClick:()=>void guard(leave)},icon('leave'),'Stop for now')) : start,
       ),
       practice ? null : rewardPathView(st.rewardPath),
       st.coinsHelp && !practice ? h('p', { class: 'fineprint coins-help', text: st.coinsHelp.replace('Coins can be traded for postcards: pictures to keep. ', '') }) : null,
@@ -456,7 +458,7 @@ async function showHub(kind = 'round') {
         'div',
         { class: 'hub-actions' },
         h('button', { class: 'btn btn-plain', type: 'button', onClick: () => void openCards() }, icon('picture'), 'Postcards'),
-        h('button', { class: 'btn btn-plain', type: 'button', onClick: () => void guard(leave) }, icon('leave'), 'Leave for now'),
+        st.openPool || st.optionalPool ? null : h('button', { class: 'btn btn-plain', type: 'button', onClick: () => void guard(leave) }, icon('leave'), 'Leave for now'),
       ),
     ),
   );
@@ -517,6 +519,8 @@ function showSummary(finished) {
   api.log('screen_shown', { screen: 'summary' });
   const stat = (/** @type {string} */ label, /** @type {Node | string} */ value) => h('div', { class: 'stat' }, h('span', { class: 'stat-label', text: label }), h('span', { class: 'stat-value' }, value));
   const o = sum.overall;
+  const flexible = st.openPool || st.optionalPool;
+  const unit = flexible ? 'Puzzle' : 'Round';
   const continueSession = (/** @type {() => Promise<void>} */ then) => () =>
     void guard(async () => {
       if (st.sessionEnded) setState((await api.newSession()).state);
@@ -558,21 +562,21 @@ function showSummary(finished) {
         'div',
         { class: 'stats-group' },
         h('span', { class: 'eyebrow', text: 'Altogether' }),
-        h('div', { class: 'stats' }, stat('Puzzles finished', st.openPool ? String(o.completed) : `${o.completed} of ${o.totalRounds}`), stat('Your coins now', coins(sum.balance))),
-        o.skipped ? h('p', { class: 'fineprint', text: st.openPool ? `Puzzles skipped · ${o.skipped}` : `${o.skipped} round${o.skipped === 1 ? ' was' : 's were'} skipped, so ${o.roundsClosed} of ${o.totalRounds} rounds are behind you.` }) : null,
+        h('div', { class: 'stats' }, stat('Puzzles finished', flexible ? String(o.completed) : `${o.completed} of ${o.totalRounds}`), stat('Your coins now', coins(sum.balance))),
+        o.skipped ? h('p', { class: 'fineprint', text: flexible ? `Puzzles skipped · ${o.skipped}` : `${o.skipped} round${o.skipped === 1 ? ' was' : 's were'} skipped, so ${o.roundsClosed} of ${o.totalRounds} rounds are behind you.` }) : null,
       ),
       h('p', { class: 'fineprint', text: 'A visit runs from opening the game until you leave or are away for a while. Coins you spent on postcards are not in "Your coins now".' }),
       !done && sum.open
         ? h('p', {
             class: 'banner',
             text: sum.open.atTarget
-              ? `Round ${sum.open.round} saved at target. Return and press Finish${sum.open.rewardOffered > 0 ? ` to collect ${sum.open.rewardOffered} ${coinWord(sum.open.rewardOffered)}` : ''}.`
-              : `Round ${sum.open.round} is saved as you left it.`,
+              ? `${unit} ${sum.open.round} saved at target. Return and press Finish${sum.open.rewardOffered > 0 ? ` to collect ${sum.open.rewardOffered} ${coinWord(sum.open.rewardOffered)}` : ''}.`
+              : `${unit} ${sum.open.round} is saved as you left it.`,
           })
         : null,
       done
         ? h('p', { class: 'lede', text: st.afterSchedule?.replay ? 'You can play the sequence again, or pick another one with the DEMO button. Your coins and postcards stay.' : st.afterSchedule?.practice ? 'Your coins stay yours and can still be traded for postcards. You can keep playing unpaid practice puzzles, or come back later.' : 'Thank you for playing. Your coins stay yours: you can come back any time to trade them for postcards.' })
-        : h('p', { class: 'lede', text: 'Your place and your coins are saved in this browser. Come back any time to continue with the same round.' }),
+        : h('p', { class: 'lede', text: flexible ? `Your coins are saved. Come back anytime for puzzle ${o.roundsClosed+1}.` : 'Your place and your coins are saved in this browser. Come back any time to continue with the same round.' }),
       h('div', { class: 'hub-actions' }, ...nextActions),
     ),
   );
@@ -632,12 +636,44 @@ function mountDevTools() {
       toast('Could not change skipping. Try again.','warn');
     }finally{skip.disabled=false;}
   });
+  const active = dev.pool && S.play?.mode==='round' ? S.play : null;
+  const target = active ? /** @type {HTMLSelectElement} */ (h('select',{class:'dev-select',id:'demo-target','aria-label':'Target for this puzzle'},
+    ...dev.levels.map((/** @type {any} */ level, /** @type {number} */ index)=>h('option',{
+      value:String(level.target),text:level.target+' points · '+level.minMoves+' move'+(level.minMoves===1?'':'s')+' min.'+
+        (dev.levels.length===1?' (max)':index===0?' (original)':index===dev.levels.length-1?' (max)':'')
+    })))) : null;
+  if(target){
+    target.value=String(dev.target);
+    target.disabled=dev.levels.length===1;
+    target.addEventListener('change',async()=>{
+      if(active!==S.play || active.busy || active.closed) return;
+      target.disabled=true;
+      try{
+        const value=Number(target.value);
+        await active.flushNow(false);
+        const updated=await api.call('POST','/api/dev/target',{attemptId:active.attemptId,target:value});
+        if(active!==S.play)return;
+        S.state=updated.state;
+        active.puzzle.target=value;
+        active.o.mount.querySelector('.hud-target-n').textContent=String(value);
+        active.refresh(true);
+        active.setStatus(active.idleStatus());
+        if(!document.getElementById('dev-panel')?.hidden)toggleDevTools();
+        active.view.canvas.focus({preventScroll:true});
+      }catch{
+        target.value=String(dev.target);
+        toast('Could not update the target. Reload to check the current puzzle.','warn');
+      }finally{target.disabled=false;}
+    });
+  }
   const showDescription = () => {
     const choice=dev.arms.find((/** @type {any} */ a) => a.id === select.value);
     describe.textContent=choice?.label || '';
     if(choice?.profile){
-      strip.setAttribute('aria-label','Minimum moves by puzzle. '+choice.profile.join(', '));
-      strip.replaceChildren(...choice.profile.map((/** @type {number} */ n, /** @type {number} */ i)=>
+      const profile=choice.profile.slice();
+      if(select.value===dev.armId && dev.position<profile.length)profile[dev.position]=dev.minMoves;
+      strip.setAttribute('aria-label','Minimum moves by puzzle. '+profile.join(', '));
+      strip.replaceChildren(...profile.map((/** @type {number} */ n, /** @type {number} */ i)=>
         h('span',{class:'dev-step cost-'+n+(select.value===dev.armId && i===dev.position?' current':''),text:String(n),
           title:'Puzzle '+(i+1)+' · '+n+' min. moves'})));
     }
@@ -664,6 +700,7 @@ function mountDevTools() {
     h('label', { class: 'dev-row' }, showcase ? 'Sequence' : 'Switch arm and restart', select),
     dev.pool ? h('div',{class:'dev-graph'},strip,h('span',{class:'fineprint',text:'Opening 10 · minimum moves'})) : null,
     describe,
+    target ? h('label',{class:'dev-row'},'Target for this puzzle',target) : null,
     dev.pool ? h('label',{class:'dev-row demo-toggle'}, skip, 'Allow skipping') : null,
     h('label', { class: 'dev-row' }, resetTutorial, 'Replay tutorial on switch'),
     h('button', {

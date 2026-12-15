@@ -59,6 +59,8 @@ export function runLessons(host, lessons, opts) {
     const next = /** @type {HTMLButtonElement} */ (h('button', { class: 'btn btn-primary', type: 'button', text: 'Next' }));
     const cue = h('strong', { class: 'cue' });
     const coach = h('div', { class: 'coach', role: 'status', 'aria-live': 'polite' }, cue, coachText, next);
+    const clue = h('button', { class: 'btn btn-plain', type: 'button', text: 'Show a hint' });
+    /** @type {{col:number,row:number} | null} */ let misplaced = null;
     const mount = h('div', { class: 'play-mount lesson' });
     host.replaceChildren(
       h(
@@ -80,12 +82,28 @@ export function runLessons(host, lessons, opts) {
       transport: localTransport,
       allowMove: (move) => {
         if (!waiting) return `Press ${next.textContent}.`;
+        // Let the player try any brick. There is only one spacer in this
+        // example. Taking it back restores the challenge exactly.
+        if (steps[stepIndex].explore) return !misplaced || move.op === '-' || 'Tap the spacer to try again.';
         const want = expected();
         if (move.col === want.col && move.pos === want.pos && move.op === want.op) return true;
         return want.op === '+' ? 'Tap the brick under the arrow.' : 'Tap the spacer under the arrow.';
       },
       onMove: (_move, before, after) => {
         const step = steps[stepIndex];
+        if (step.explore && !after.detail.fullRows.length) {
+          if (_move.op === '-') {
+            misplaced = null;
+            showStep();
+          } else {
+            misplaced = { col: _move.col, row: _move.pos };
+            controller.hint(misplaced);
+            clue.hidden = true;
+            coachText.textContent = 'Try another brick. Tap the spacer to take it back.';
+          }
+          return;
+        }
+        clue.hidden = true;
         waiting = false;
         controller.hint(null);
         coach.classList.add('answered');
@@ -102,6 +120,18 @@ export function runLessons(host, lessons, opts) {
     opts.onPlay?.(controller);
     mount.querySelector('.board-well')?.after(coach);
 
+    const point = () => {
+      const want = expected();
+      coachText.textContent = 'Tap the cross under the arrow.';
+      controller.view.canvas.setAttribute('aria-description','Tap the cross in column '+(want.col+1)+', row '+(want.pos+1)+'.');
+      controller.hint({ col: want.col, row: want.pos });
+      clue.hidden = true;
+      controller.view.canvas.focus({ preventScroll: true });
+    };
+    if (steps.some(step => step.explore)) {
+      coach.append(clue);
+      clue.addEventListener('click', point);
+    }
     const showStep = () => {
       const step = steps[stepIndex];
       const want = expected();
@@ -111,9 +141,10 @@ export function runLessons(host, lessons, opts) {
       cue.replaceChildren(icon('tiles'), 'Try it');
       coachText.textContent = step.say;
       controller.setStatus('');
-      controller.view.canvas.setAttribute('aria-description', step.say + ' Column ' + (want.col + 1) + ', row ' + (want.pos + 1) + '.');
+      controller.view.canvas.setAttribute('aria-description', step.say + (step.explore ? '' : ' Column ' + (want.col + 1) + ', row ' + (want.pos + 1) + '.'));
       controller.view.canvas.focus({ preventScroll: true });
-      controller.hint({ col: want.col, row: want.pos });
+      clue.hidden = !step.explore;
+      controller.hint(step.explore ? null : { col: want.col, row: want.pos });
       api.log('tutorial_step_shown', { lesson: lesson.id, step: step.id, version: opts.version });
     };
     next.addEventListener('click', () => {

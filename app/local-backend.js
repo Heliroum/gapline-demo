@@ -50,7 +50,10 @@ export function createLocalBackend({ data, storage, calibration=false }) {
   const load = () => {
     try {
       const saved = JSON.parse(storage?.getItem(key) || 'null');
-      // Progress from a different build of the showcase is discarded rather than misread.
+      // v6 changes lessons only. The previous pool seed, offer keys, practice
+      // and board rules are identical. Never migrate a different generator.
+      if (pool && saved?.buildId==='59da91055752' && data.buildId==='55ba298a5e9a')
+        saved.buildId=data.buildId;
       if (saved && saved.buildId === data.buildId && data.arms.some((/** @type {any} */ a) => a.id === saved.armId)) return saved;
     } catch {
       /* unreadable storage: start fresh */
@@ -97,7 +100,7 @@ export function createLocalBackend({ data, storage, calibration=false }) {
     const position = holder(kind).results.length;
     const unlimited=pool && kind==='round';
     if (!unlimited && position >= list.length) return null;
-    const item = unlimited ? pool.at(st.armId,position) : list[position];
+    const item = unlimited ? pool.at(st.armId,position,st.round.target) : list[position];
     return {
       position,
       item,
@@ -176,6 +179,7 @@ export function createLocalBackend({ data, storage, calibration=false }) {
     const h = holder(kind);
     const open = /** @type {NonNullable<ReturnType<typeof openOffer>>} */ (openOffer(kind));
     const reward = open.item.reward;
+    if (pool && kind==='round') delete st.round.target;
     h.results.push({ status: 'completed', earned: reward });
     h.attempt = null;
     h.last = { attemptId: a.id, score: a.score, target: open.item.puzzle.target, reward };
@@ -212,7 +216,7 @@ export function createLocalBackend({ data, storage, calibration=false }) {
     const results = st.round.results;
     const count = (/** @type {string} */ status) => results.filter((/** @type {any} */ r) => r.status === status).length;
     const live = st.round.attempt;
-    const openItem = live ? (pool ? pool.at(st.armId,results.length) : a.rounds[results.length]) : null;
+    const openItem = live ? (pool ? pool.at(st.armId,results.length,st.round.target) : a.rounds[results.length]) : null;
     return {
       open: openItem ? { round: results.length + 1, rewardOffered: openItem.reward, atTarget: live.score >= openItem.puzzle.target, moves: live.moves.length, ...(pool ? {retryId:live.id} : {}) } : null,
       session: { completed: st.session?.completed ?? 0, skipped: st.session?.skipped ?? 0, earned: st.session?.earned ?? 0 },
@@ -232,6 +236,7 @@ export function createLocalBackend({ data, storage, calibration=false }) {
   const buildState = () => {
     const a = arm();
     const position = st.round.results.length;
+    const current = pool?.at(st.armId,position,st.round.target);
     const prices = [...new Set(data.cards.cards.map(priceOf))].sort((x, y) => x - y);
     return {
       phase: 'showcase',
@@ -267,7 +272,8 @@ export function createLocalBackend({ data, storage, calibration=false }) {
       cardsOwned: st.owned.length,
       summary: summarize(),
       devTools: pool ? {armId:st.armId,arms:designs,showcase:true,pool:true,position,
-        task:pool.at(st.armId,position).role,minMoves:pool.at(st.armId,position).minMoves} : { armId: st.armId, arms: data.arms.map((/** @type {any} */ x) => ({ id: x.id, label: x.label, weight: x.weight })), assignedBy: 'showcase', showcase: true },
+        task:current.role,minMoves:current.minMoves,target:current.puzzle.target,
+        levels:pool.targets(pool.at(st.armId,position))} : { armId: st.armId, arms: data.arms.map((/** @type {any} */ x) => ({ id: x.id, label: x.label, weight: x.weight })), assignedBy: 'showcase', showcase: true },
     };
   };
 
@@ -276,6 +282,8 @@ export function createLocalBackend({ data, storage, calibration=false }) {
     'POST /api/player': () => ({ playerKey: 'local' }),
 
     'POST /api/session': (body) => {
+      if (pool && st.session?.ended && body.restoreOnly)
+        return { sessionId: st.session.id, isNew: false, state: buildState() };
       const live = st.session && !st.session.ended && st.session.id === body.sessionId;
       if (!live) st.session = { id: `s_${randomId()}`, ended: false, completed: 0, skipped: 0, earned: 0 };
       save();
@@ -359,6 +367,7 @@ export function createLocalBackend({ data, storage, calibration=false }) {
       const open = openOffer('round');
       if (!open || open.offer.offerId !== body.offerId) throw new LocalError('offer_closed', 409);
       if (arm().rules.skipAllowed !== true) throw new LocalError('skip_not_allowed', 403);
+      if (pool) delete st.round.target;
       st.round.results.push({ status: 'skipped', earned: 0 });
       st.round.attempt = null;
       if (st.session) st.session.skipped += 1;
@@ -428,6 +437,15 @@ export function createLocalBackend({ data, storage, calibration=false }) {
     },
 
     // ---- showcase controls (the DEMO button)
+    'POST /api/dev/target': (body) => {
+      if (!pool || !st.round.attempt || st.round.attempt.id!==body.attemptId)
+        throw new LocalError('attempt_closed',409);
+      const allowed=pool.targets(pool.at(st.armId,st.round.results.length));
+      if (!allowed.some(x=>x.target===body.target)) throw new LocalError('bad_target',400);
+      st.round.target=body.target;
+      save();
+      return {state:buildState()};
+    },
     'POST /api/dev/skip-rule': (body) => {
       if(!pool || typeof body.allowed!=='boolean')throw new LocalError('bad_rule',400);
       st.allowSkip=body.allowed;

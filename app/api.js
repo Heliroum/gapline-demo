@@ -49,15 +49,15 @@ function run(method, path, body) {
 export const api = {
   pageId: 'showcase',
 
-  async init() {
-    const res = run('POST', '/api/session', { sessionId: store('session')?.getItem(SESSION_STORE) || null });
+  async init(restoreOnly=true) {
+    const res = run('POST', '/api/session', { restoreOnly, sessionId: store('session')?.getItem(SESSION_STORE) || null });
     store('session')?.setItem(SESSION_STORE, res.sessionId);
     return res;
   },
 
   async newSession() {
     store('session')?.removeItem(SESSION_STORE);
-    return api.init();
+    return api.init(false);
   },
 
   /** @param {string} method @param {string} path @param {any} [body] */

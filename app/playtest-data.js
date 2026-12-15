@@ -92,13 +92,34 @@ export function createPool(source){
     return bag.pop();
   }
   const rewardAt=(id,k)=>id==='explicit-ids-demo'?[5,10,10,15,15,10][k%6]:source.reward;
-  function at(id,k){
+  // Only the public sandbox may vary a target on an existing layout.
+  const options=new WeakMap();
+  function targets(item) {
+    if (!options.has(item.puzzle)) {
+      const p=item.puzzle;
+      const search=bestByGaps(p,p.tokenLimit);
+      const levels=[];
+      for(let target=p.target;target<=search.best.at(-1);target++){
+        const minMoves=search.best.findIndex(score=>score>=target);
+        levels.push({target,minMoves});
+      }
+      options.set(p,{levels,search});
+    }
+    return options.get(item.puzzle).levels;
+  }
+  function at(id,k,override=null){
     const design=designs.find(d=>d.id===id);
     if(!design || !Number.isSafeInteger(k) || k<0) throw Error('Unknown playground position');
     const i=k-opening.length;
     while(tail.length<=i)tail.push({...generate(nextCost()),role:'Pool '+(tail.length+1)});
     const item=i<0 ? opening[design.indices[k]] : tail[i];
+    if (override!=null && override!==item.puzzle.target){
+      const level=targets(item).find(x=>x.target===override);
+      if(!level) throw Error('Target outside the verified range');
+      const changed=certify({...item.puzzle,target:override},level.minMoves,options.get(item.puzzle).search);
+      return {...changed,role:item.role,reward:rewardAt(id,k)};
+    }
     return {...item,reward:rewardAt(id,k)};
   }
-  return {practice,at,rewardAt};
+  return {practice,at,rewardAt,targets};
 }
